@@ -110,8 +110,8 @@ generatore `tools/generate_map.py`). Distretto urbano notturno ciano/magenta,
 - **Sniper Tower** ovest e **Rooftop** est: postazioni elevate speculari.
 - Zone secondarie: Ruined Towers, Hotel Ruins, Depot.
 
-Da costruire in Roblox Studio/codice come prima mappa cittadina; dimensioni
-e linee di tiro da tarare in playtest (velocità massime 14–26 stud/s).
+Costruita in codice (`src/server/Arena.lua`, v0.6) come arena Duel;
+dimensioni e linee di tiro da tarare in playtest (velocità 14–26 stud/s).
 
 ## Modalità previste
 

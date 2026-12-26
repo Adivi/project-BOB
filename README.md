@@ -1,6 +1,9 @@
-# PROJECT BOB — prototipo Duel v0.5
+# PROJECT BOB — prototipo Duel v0.6
 
-Arena Duel 1v1, lobby con poligono di tiro e sistema classi completo:
+Duel 1v1 nella città distopica **Ashfall District** (240×180 stud,
+costruita da codice: Crater Plaza, Neon Market, Subway, Canal con ponti,
+Elevated Rail, Sniper Tower/Rooftop, spawn simmetrici e tre rotte),
+lobby con poligono di tiro e sistema classi completo:
 nessun bonus innato, identità data solo dall'equipaggiamento. Ogni classe
 ha arma primaria e secondaria, armatura con punti separati dalla salute,
 medikit (salute), food (energia) e peso totale in kg che determina la

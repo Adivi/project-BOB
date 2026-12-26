@@ -1,5 +1,15 @@
 # Changelog — PROJECT BOB
 
+## v0.6 — Ashfall District giocabile in Roblox
+- `Arena.lua` riscritto: città distopica 240×180 stud costruita da codice
+  dalla mappa tattica (Crater Plaza con monumento spezzato, Neon Market con
+  bancarelle, Subway con arco e scale, Canal con acqua e due ponti,
+  Elevated Rail diagonale interrotta con rampe di accesso, Sniper Tower e
+  Rooftop con rampe, edifici distrutti con finestre neon, relitti d'auto,
+  lampioni con luci puntiformi, insegne di zona in inglese).
+- Spawn Duel simmetrici ovest/est, tre rotte nord/centro/sud, illuminazione
+  notturna ciano/magenta. Lobby e poligono restano separati.
+
 ## v0.5 — Asset grafici armi e medikit
 - Icone originali PNG trasparenti per le 8 armi (accento neon per modello),
   medikit, razione food e armatura, con contact sheet di anteprima.
