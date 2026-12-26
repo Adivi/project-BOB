@@ -1,5 +1,11 @@
 # Changelog — PROJECT BOB
 
+## v0.6.1 — Fix movimento personaggio
+- Il momentum a inerzia viene applicato con il movimento nativo
+  dell'Humanoid (WalkSpeed = velocita istantanea + Humanoid:Move nella
+  direzione del momentum) invece del constraint LinearVelocity creato
+  dal client, che in Studio lasciava il personaggio fermo.
+
 ## v0.6 — Ashfall District giocabile in Roblox
 - `Arena.lua` riscritto: città distopica 240×180 stud costruita da codice
   dalla mappa tattica (Crater Plaza con monumento spezzato, Neon Market con

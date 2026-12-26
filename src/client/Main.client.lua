@@ -517,10 +517,14 @@ RunService.Heartbeat:Connect(function(dt)
 	end
 
 	currentSpeed = momentum.Magnitude
-	humanoid.WalkSpeed = 0
-	local constraint = root:FindFirstChild("BOBMomentum")
-	if constraint then
-		constraint.VectorVelocity = momentum
+	-- Applica il momentum con il movimento nativo dell'Humanoid:
+	-- WalkSpeed = velocita istantanea, direzione = vettore momentum.
+	-- (Piu affidabile di un constraint LinearVelocity creato dal client.)
+	humanoid.WalkSpeed = currentSpeed
+	if currentSpeed > 0.1 then
+		humanoid:Move(momentum.Unit, false)
+	else
+		humanoid:Move(Vector3.zero, false)
 	end
 	speedLabelTimer = speedLabelTimer + dt
 	if speedLabelTimer >= 0.1 then
@@ -694,23 +698,6 @@ local function bindCharacter(character)
 	momentum = Vector3.zero
 	currentSpeed = 0
 	lastRootPosition = nil
-	task.spawn(function()
-		local root = character:WaitForChild("HumanoidRootPart")
-		if root:FindFirstChild("BOBMomentum") then
-			return
-		end
-		local attachment = Instance.new("Attachment")
-		attachment.Name = "BOBMomentumAttachment"
-		attachment.Parent = root
-		local constraint = Instance.new("LinearVelocity")
-		constraint.Name = "BOBMomentum"
-		constraint.Attachment0 = attachment
-		constraint.RelativeTo = Enum.ActuatorRelativeTo.World
-		constraint.ApplyAtCenterOfMass = true
-		constraint.MaxForce = 100000
-		constraint.VectorVelocity = Vector3.zero
-		constraint.Parent = root
-	end)
 	local function refreshHealth()
 		local ratio = math.clamp(humanoid.Health / math.max(1, humanoid.MaxHealth), 0, 1)
 		healthFill.Size = UDim2.fromScale(ratio, 1)
