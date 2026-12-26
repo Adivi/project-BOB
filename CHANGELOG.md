@@ -1,5 +1,38 @@
 # Changelog — PROJECT BOB
 
+## v0.11.0 — AI BOT Squad Jam potenziata
+- Percezione limitata, niente onniscienza: vista 220 stud, cono 120 gradi,
+  linea di vista richiesta, rumori di sparo udibili, memoria dell'ultima
+  posizione nota del nemico.
+- Movimento con le stesse regole dei giocatori: peso, stamina,
+  pathfinding, coperture con peek. Combattimento: tempo di reazione,
+  raffiche, munizioni finite, ricarica, distanza d'ingaggio per classe,
+  ritirata quando serve. Sopravvivenza: medikit, food, valutazione del
+  rischio prima di esporsi.
+- Cooperazione: intel condivisa in squadra, ping visibili nell'HUD,
+  revive dei compagni, condivisione risorse, focus fire, ruoli tattici.
+  Decisioni con Utility AI + macchina a stati.
+- Personalita: Aggressive, Cautious, Defensive, Opportunist, Cooperative,
+  Explorer. Difficolta Rookie (reazione 1.2 s), Soldier (0.8 s), Veteran
+  (0.5 s), Elite (0.3 s): cambiano solo precisione, reazione, qualita
+  delle decisioni, uso delle coperture e coordinazione, MAI salute, danni
+  o velocita.
+- Profili persistenti: 24 callsign (es. RAVEN-07, Sniper Cautious Veteran)
+  con statistiche salvate in DataStore e fallback in memoria se il
+  DataStore non e disponibile. Nel pannello Squad Jam ogni BOT mostra
+  classe/personalita/difficolta e statistiche sotto il nome.
+
+## v0.10.0 — Modalita SQUAD JAM
+- Ingresso in lobby (arco + pad arancione), 6 postazioni squadra da 4,
+  coda 30 s con SKIP (tutti devono premerlo), BOT a riempire le squadre,
+  spawn casuale per squadra su Broken Isle, partita 10 minuti.
+- Punteggio squadra mai negativo: colpito +10, kill +50, one shot +100
+  (salta l'a-terra), rianimazione +30 (E tenuto 3 s), team kill -30,
+  respawn a pagamento crescente 50/100/150...; senza punti niente respawn.
+- Stato a terra con bleedout 30 s, fuoco amico pieno, AI BOT (seguono,
+  ingaggiano, rianimano), HUD classifica/membri/toast punti.
+- Numeri tarabili in Config.SquadJam; testi EN/IT in Strings.lua.
+
 ## v0.9.3 — Tetti a capanna e niente alberi nelle case
 - Falde tetto invertite (profilo a M): ora colmo centrale con trave.
 - Registro posizioni case: alberi non nascono entro 34 stud.

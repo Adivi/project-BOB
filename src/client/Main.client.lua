@@ -34,6 +34,10 @@ local DodgeRemote = remotes:WaitForChild("Dodge")
 local HitMarkerRemote = remotes:WaitForChild("HitMarker")
 local TracerRemote = remotes:WaitForChild("Tracer")
 local BannerRemote = remotes:WaitForChild("Banner")
+local SquadJamStateRemote = remotes:WaitForChild("SquadJamState")
+local SquadJamSkipRemote = remotes:WaitForChild("SquadJamSkip")
+local SquadJamReviveRemote = remotes:WaitForChild("SquadJamRevive")
+local SquadJamToastRemote = remotes:WaitForChild("SquadJamToast")
 
 local CYAN = Color3.fromRGB(0, 229, 255)
 local MAGENTA = Color3.fromRGB(255, 45, 120)
@@ -808,6 +812,10 @@ UserInputService.InputBegan:Connect(function(input, gameProcessed)
 		UseItemRemote:FireServer("Food")
 	elseif input.KeyCode == Enum.KeyCode.Q then
 		dodge()
+	elseif input.KeyCode == Enum.KeyCode.E then
+		SquadJamReviveRemote:FireServer(true)
+	elseif input.KeyCode == Enum.KeyCode.Return then
+		SquadJamSkipRemote:FireServer()
 	end
 end)
 
@@ -816,6 +824,8 @@ UserInputService.InputEnded:Connect(function(input)
 		mouseHeld = false
 	elseif input.UserInputType == Enum.UserInputType.MouseButton2 then
 		setAim(false)
+	elseif input.KeyCode == Enum.KeyCode.E then
+		SquadJamReviveRemote:FireServer(false)
 	end
 end)
 
@@ -1339,4 +1349,150 @@ TracerRemote.OnClientEvent:Connect(function(origin, target, color, weaponId, sho
 	tracer.CanTouch = false
 	tracer.Parent = Workspace
 	Debris:AddItem(tracer, 0.09)
+end)
+
+-- SQUAD JAM HUD --------------------------------------------------------------
+local squadPanel = panel(gui, "SquadPanel", UDim2.fromOffset(320, 330),
+	UDim2.new(1, -336, 0, 16), 0.18)
+squadPanel.Visible = false
+local squadTitle = label(squadPanel, "SquadTitle", T("squad.title"),
+	UDim2.new(1, -20, 0, 28), UDim2.fromOffset(12, 6), 20,
+	Color3.fromRGB(255, 140, 40))
+local squadTimer = label(squadPanel, "SquadTimer", "",
+	UDim2.new(1, -20, 0, 24), UDim2.fromOffset(12, 34), 16, WHITE)
+local squadStandings = label(squadPanel, "SquadStandings", "",
+	UDim2.new(1, -20, 0, 132), UDim2.fromOffset(12, 62), 15, WHITE)
+squadStandings.TextYAlignment = Enum.TextYAlignment.Top
+local squadMembersLabel = label(squadPanel, "SquadMembers", "",
+	UDim2.new(1, -20, 0, 84), UDim2.fromOffset(12, 198), 13, GREY)
+squadMembersLabel.TextYAlignment = Enum.TextYAlignment.Top
+squadMembersLabel.TextWrapped = true
+local squadStatus = label(squadPanel, "SquadStatus", "",
+	UDim2.new(1, -20, 0, 40), UDim2.fromOffset(12, 284), 14, CYAN)
+squadStatus.TextWrapped = true
+squadStatus.TextYAlignment = Enum.TextYAlignment.Top
+local skipButton = Instance.new("TextButton")
+skipButton.Name = "SquadSkip"
+skipButton.Size = UDim2.fromOffset(150, 40)
+skipButton.Position = UDim2.new(0.5, -75, 0, 284)
+skipButton.BackgroundColor3 = Color3.fromRGB(255, 140, 40)
+skipButton.BorderSizePixel = 0
+skipButton.Font = Enum.Font.GothamBlack
+skipButton.TextSize = 17
+skipButton.TextColor3 = WHITE
+skipButton.Text = T("squad.skip")
+skipButton.Visible = false
+skipButton.Parent = squadPanel
+corner(skipButton, 10)
+skipButton.MouseButton1Click:Connect(function()
+	SquadJamSkipRemote:FireServer()
+end)
+-- Il pannello cresce solo quanto serve alle righe membro (nome + dettaglio
+-- BOT): stato e pulsante SKIP scorrono sotto l'elenco.
+local function layoutSquadPanel(memberLineCount)
+	local membersHeight = memberLineCount * 17 + 4
+	squadMembersLabel.Size = UDim2.new(1, -20, 0, membersHeight)
+	local statusY = 198 + membersHeight + 6
+	squadStatus.Position = UDim2.fromOffset(12, statusY)
+	skipButton.Position = UDim2.new(0.5, -75, 0, statusY)
+	squadPanel.Size = UDim2.fromOffset(320, statusY + 46)
+end
+local squadToastLabel = label(gui, "SquadToast", "",
+	UDim2.fromOffset(420, 34), UDim2.new(0.5, -210, 0.62, 0), 22,
+	Color3.fromRGB(255, 205, 80), Enum.TextXAlignment.Center)
+squadToastLabel.Font = Enum.Font.GothamBlack
+local squadToastToken = 0
+SquadJamToastRemote.OnClientEvent:Connect(function(key, params)
+	squadToastToken = squadToastToken + 1
+	local token = squadToastToken
+	squadToastLabel.Text = T(key, params)
+	task.spawn(function()
+		task.wait(1.6)
+		if squadToastToken == token then
+			squadToastLabel.Text = ""
+		end
+	end)
+end)
+
+local function formatClock(seconds)
+	return string.format("%d:%02d", math.floor(seconds / 60), seconds % 60)
+end
+
+SquadJamStateRemote.OnClientEvent:Connect(function(snapshot)
+	if typeof(snapshot) ~= "table" or snapshot.Phase == "Idle" then
+		squadPanel.Visible = false
+		return
+	end
+	local myTeam = player:GetAttribute("SquadTeam") or 0
+	squadPanel.Visible = true
+	if snapshot.Phase == "Queue" then
+		squadTimer.Text = T("squad.queue", {
+			seconds = snapshot.TimeLeft, players = snapshot.Queued or 0 })
+		skipButton.Visible = myTeam > 0
+		skipButton.Text = T("squad.skip_wait", {
+			done = snapshot.Skipped or 0, total = snapshot.Queued or 0 })
+	else
+		squadTimer.Text = formatClock(snapshot.TimeLeft or 0)
+		skipButton.Visible = false
+	end
+	local lines = {}
+	for teamIndex, team in ipairs(snapshot.Teams) do
+		local marker = teamIndex == myTeam and "> " or "  "
+		table.insert(lines, marker .. T("squad.team", { team = teamIndex })
+			.. "  -  " .. T("squad.points", { points = team.Points }))
+	end
+	squadStandings.Text = table.concat(lines, "\n")
+	squadStatus.Text = ""
+	if myTeam > 0 and snapshot.Teams[myTeam] then
+		local memberLines = {}
+		local memberVisualLines = 0
+		for _, member in ipairs(snapshot.Teams[myTeam].Members) do
+			local stateText = member.State == "Alive" and T("squad.alive")
+				or member.State == "Downed" and T("squad.downed")
+				or T("squad.eliminated")
+			table.insert(memberLines, member.Name .. "  [" .. stateText .. "]")
+			memberVisualLines = memberVisualLines + 1
+			-- Dettaglio compatto (BOT): classe/personalita/difficolta e
+			-- statistiche, se il server li fornisce.
+			local detail = {}
+			if type(member.Subtitle) == "string" and member.Subtitle ~= "" then
+				table.insert(detail, member.Subtitle)
+			end
+			if type(member.StatsText) == "string" and member.StatsText ~= "" then
+				table.insert(detail, member.StatsText)
+			end
+			if #detail > 0 then
+				local detailText = "  " .. table.concat(detail, " | ")
+				table.insert(memberLines, detailText)
+				-- Stima righe a capo (~48 caratteri per riga a questa larghezza).
+				memberVisualLines = memberVisualLines
+					+ math.max(1, math.ceil(#detailText / 48))
+			end
+			if member.PlayerUserId == player.UserId then
+				if member.State == "Downed" then
+					squadStatus.Text = T("squad.downed_you")
+				elseif member.State == "Eliminated"
+					and snapshot.Phase == "Playing" then
+					local points = snapshot.Teams[myTeam].Points
+					if points >= member.RespawnCost then
+						squadStatus.Text = T("squad.respawn_wait", {
+							seconds = Config.SquadJam.RespawnDelaySeconds,
+							cost = member.RespawnCost })
+					else
+						squadStatus.Text = T("squad.respawn_no_points",
+							{ cost = member.RespawnCost })
+					end
+				elseif snapshot.Phase == "Playing" then
+					squadStatus.Text = T("squad.respawn_cost",
+						{ cost = member.RespawnCost })
+						.. "\n" .. T("squad.revive_hint")
+				end
+			end
+		end
+		squadMembersLabel.Text = table.concat(memberLines, "\n")
+		layoutSquadPanel(memberVisualLines)
+	else
+		squadMembersLabel.Text = ""
+		layoutSquadPanel(0)
+	end
 end)

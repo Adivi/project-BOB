@@ -117,11 +117,54 @@ dimensioni e linee di tiro da tarare in playtest (velocità 14–26 stud/s).
 
 1. **BOB Tournament** — torneo competitivo, un solo vincitore
 2. **Duel Arena** — 1 contro 1 (prima modalità del prototipo)
-3. **Squad Jam** — squadre da 2–4 giocatori
+3. **Squad Jam** — 6 squadre da 4 (umani + BOT), 10 minuti, punteggio squadra, fuoco amico (implementata v0.10.0, regole nel README)
 4. **Clan Battle** — competizione tra clan
 5. **Boss Raid** — cooperativa contro boss
 6. **Sniper Challenge** — solo fucili di precisione
 7. **Death Gun Event** — un giocatore con abilità speciali da individuare
+
+## BOT (AI, v0.11.0 in Squad Jam)
+
+I BOT riempiono le squadre in Squad Jam e sono progettati come giocatori
+simulati, non come nemici scriptati: decidono con **Utility AI + macchina
+a stati**, scegliendo di volta in volta l'azione più utile tra combattere,
+muoversi, curarsi, rianimare, ritirarsi o esplorare.
+
+> **REGOLA FONDAMENTALE**: i BOT hanno le stesse limitazioni dei
+> giocatori umani — percezione limitata, stesso sistema di
+> peso/stamina/mobilità, stesse armi con munizioni finite, stessa salute,
+> armatura e risorse. La difficoltà non tocca mai salute, danni o
+> velocità: un BOT migliore è un BOT che decide e mira meglio, non un
+> BOT con statistiche gonfiate.
+
+Ordine di sviluppo delle capacità:
+
+1. **Percezione limitata** — vista 220 stud, cono 120°, linea di vista
+   richiesta, rumori di sparo, memoria dell'ultima posizione nota; niente
+   onniscienza.
+2. **Movimento** — peso e stamina come i giocatori, pathfinding,
+   coperture e peek.
+3. **Combattimento** — tempo di reazione, raffiche, munizioni finite,
+   ricarica, distanza d'ingaggio per classe, ritirata.
+4. **Sopravvivenza** — medikit, food, valutazione del rischio.
+5. **Cooperazione** — intel condivisa in squadra, ping nell'HUD, revive,
+   condivisione risorse, focus fire, ruoli tattici.
+6. **Personalità** — Aggressive, Cautious, Defensive, Opportunist,
+   Cooperative, Explorer: pesi diversi nelle decisioni Utility AI.
+7. **Difficoltà** — Rookie (reazione 1.2 s), Soldier (0.8 s), Veteran
+   (0.5 s), Elite (0.3 s); agisce solo su precisione, reazione, qualità
+   delle decisioni, uso delle coperture e coordinazione.
+8. **Profili persistenti** — 24 callsign (es. RAVEN-07, Sniper Cautious
+   Veteran) con statistiche in DataStore e fallback in memoria: gli
+   stessi BOT tornano partita dopo partita e si riconoscono nell'HUD
+   (classe · personalità · difficoltà + statistiche).
+
+**Predisposizione al riuso**: il sistema BOT è separato dalle regole di
+Squad Jam (percezione, movimento, combattimento, sopravvivenza e
+cooperazione non dipendono da punti/respawn della modalità), così da
+poterlo riusare in Duel (avversario singolo), BOB Tournament e Clan
+Battle (riempimento squadre), Boss Raid e Sniper Challenge (compagni o
+avversari con classe vincolata) cambiando solo obiettivi e parametri.
 
 ## Armi
 

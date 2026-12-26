@@ -607,6 +607,42 @@ function Arena.Build()
 	spawn.Duration = 0
 	spawn.Parent = world
 
+	-- Ingresso SQUAD JAM in lobby: arco + pad arancione (toccalo per
+	-- entrare in coda) e 6 postazioni squadra da 4 slot ciascuna.
+	local squadTeamColors = {
+		Color3.fromRGB(255, 140, 40), Color3.fromRGB(60, 170, 255),
+		Color3.fromRGB(90, 210, 110), Color3.fromRGB(255, 80, 110),
+		Color3.fromRGB(255, 215, 70), Color3.fromRGB(180, 120, 255),
+	}
+	local padX, padZ = lobby.X + 48, lobby.Z + 38
+	for _, side in ipairs({ -9, 9 }) do
+		box(world, "SquadJamArchPost", padX + side, 8, padZ,
+			2.4, 16, 2.4, Color3.fromRGB(90, 62, 40), Enum.Material.Wood)
+	end
+	box(world, "SquadJamArchTop", padX, 17, padZ, 21, 2.4, 2.4,
+		Color3.fromRGB(90, 62, 40), Enum.Material.Wood)
+	sign(world, "SQUAD JAM", padX, 21.5, padZ, 30, 0)
+	local squadPad = disc(world, "SquadJamPad", padX, 0.55, padZ, 15, 1.1,
+		Color3.fromRGB(255, 140, 40), Enum.Material.SmoothPlastic)
+	squadPad.CanCollide = false
+	local squadSlots = {}
+	for team = 1, 6 do
+		local px = lobby.X - 62.5 + (team - 1) * 25
+		local pz = lobby.Z + 68
+		disc(world, "SquadPlatform" .. team, px, 0.45, pz, 20, 0.9,
+			squadTeamColors[team], Enum.Material.SmoothPlastic)
+		sign(world, "TEAM " .. team, px, 13, pz + 9, 17, 0)
+		squadSlots[team] = {}
+		for slot = 1, 4 do
+			local sx = px + (slot % 2 == 1 and -4.5 or 4.5)
+			local sz = pz + (slot <= 2 and -4.5 or 4.5)
+			disc(world, "SquadSlot", sx, 0.75, sz, 5, 0.6,
+				WHITE, Enum.Material.SmoothPlastic)
+			squadSlots[team][slot] = CFrame.lookAt(
+				Vector3.new(sx, 4, sz), Vector3.new(sx, 4, lobby.Z))
+		end
+	end
+
 	local targets = {}
 	for i = -2, 2 do
 		local tx = lobby.X + i * 24
@@ -626,6 +662,21 @@ function Arena.Build()
 			CFrame.lookAt(Vector3.new(240, 4, 0), Vector3.new(0, 4, 0)),
 		},
 		TargetPositions = targets,
+		SquadJamPad = squadPad,
+		SquadJamSlots = squadSlots,
+		-- Spawn squadra casuali sulla mappa (zone diverse, distanziati).
+		SquadJamSpawns = {
+			Vector3.new(-180, 5, -420), -- deserto ovest
+			Vector3.new(240, 5, -380), -- deserto est
+			Vector3.new(-300, 5, 0), -- margine citta / prateria
+			Vector3.new(330, 5, -40), -- campi
+			Vector3.new(470, 5, 170), -- campi sud / foresta nord
+			Vector3.new(330, 5, 430), -- foresta
+			Vector3.new(-40, 5, 430), -- ponte di ferro (riva ovest)
+			Vector3.new(-430, 5, 180), -- prateria sud
+			Vector3.new(-200, 5, 300), -- piedi montagne
+			Vector3.new(0, 5, -300), -- strada nord citta
+		},
 	}
 end
 

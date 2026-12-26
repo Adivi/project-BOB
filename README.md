@@ -51,6 +51,8 @@ non serve costruire nulla a mano nella place.
 | 1 / 2 | Arma primaria / secondaria |
 | C | Editor loadout personalizzato |
 | E (vicino a un drop) | Raccogli equipaggiamento |
+| E tenuto (Squad Jam) | Rianima compagno a terra |
+| Invio / SKIP (coda Squad Jam) | Salta l'attesa |
 | Tasto destro (tenuto) | Mira con ottica |
 | R | Ricarica |
 | Movimento (WASD/stick) | Accelerazione automatica a inerzia, nessun tasto Sprint |
@@ -60,6 +62,72 @@ non serve costruire nulla a mano nella place.
 | Pulsanti a sinistra | Cambia classe (non a round in corso) |
 
 Ci sono anche pulsanti FUOCO / MIRA / SCHIVA / RICARICA per touch.
+
+## Squad Jam (v0.11.0)
+
+In lobby c'e l'ingresso **SQUAD JAM** (arco + pad arancione): toccando il
+pad entri in coda e vieni assegnato alla prima squadra libera, sulla sua
+postazione colorata (6 squadre x 4 slot). Timer di **30 secondi** con
+pulsante **SKIP** (o Invio): se tutti i giocatori in coda premono skip, la
+partita parte subito. Allo scadere le squadre incomplete vengono riempite
+da **BOT** (sempre 6 squadre complete da 4). Ogni squadra spawna in un
+punto casuale diverso dell'isola. La partita dura **10 minuti**; vince la
+squadra con piu punti. **Fuoco amico attivo.**
+
+| Azione | Punti squadra |
+| --- | ---: |
+| Colpire un avversario vivo | +10 |
+| Kill normale (finire un a-terra / bleedout) | +50 |
+| Kill One Shot (un colpo da salute piena, salta l'a-terra) | +100 |
+| Rianimare un compagno (tieni E vicino, 3 s) | +30 |
+| Uccidere un compagno | -30 |
+| Respawn di un membro eliminato | -50, poi -100, -150... (50 x n) |
+
+A salute zero vai **a terra** (bleedout 30 s): un compagno puo rianimarti
+a 40 salute, oppure i nemici possono finirti. Il respawn costa punti alla
+squadra e cresce a ogni respawn dello stesso membro; il punteggio non va
+mai sotto zero e **se i punti non bastano non respawni** finche la squadra
+non ne guadagna abbastanza. Tutti i numeri sono in `Config.SquadJam`.
+
+### BOT (v0.11.0)
+
+I BOT che riempiono le squadre decidono con **Utility AI + macchina a
+stati** e hanno cinque capacita:
+
+1. **Percezione limitata** — niente onniscienza: vedono fino a 220 stud
+   dentro un cono di 120 gradi e solo con linea di vista libera; sentono
+   gli spari e ricordano l'ultima posizione nota di un nemico, poi la
+   memoria decade.
+2. **Movimento** — stesse regole dei giocatori: peso dell'equipaggiamento
+   e stamina determinano velocita e accelerazione; usano pathfinding,
+   cercano coperture e fanno peek per affacciarsi.
+3. **Combattimento** — tempo di reazione prima di sparare, raffiche
+   controllate, munizioni finite con ricarica, distanza d'ingaggio adatta
+   alla classe e ritirata quando lo scontro e sfavorevole.
+4. **Sopravvivenza** — usano medikit e food e valutano il rischio prima
+   di esporsi o attraversare zone scoperte.
+5. **Cooperazione** — condividono l'intel in squadra (ping visibili anche
+   nell'HUD dei giocatori), rianimano i compagni, condividono le risorse,
+   concentrano il fuoco sullo stesso bersaglio (focus fire) e rispettano
+   ruoli tattici.
+
+Ogni BOT ha una **personalita** — Aggressive, Cautious, Defensive,
+Opportunist, Cooperative, Explorer — che orienta le sue scelte, e una
+**difficolta** che ne regola il tempo di reazione: Rookie 1.2 s, Soldier
+0.8 s, Veteran 0.5 s, Elite 0.3 s. La difficolta cambia solo precisione,
+reazione, qualita delle decisioni, uso delle coperture e coordinazione:
+**mai salute, danni o velocita**.
+
+I BOT sono **profili persistenti**: 24 callsign (es. **RAVEN-07**, Sniper
+Cautious Veteran) con statistiche salvate in DataStore — con fallback in
+memoria se il DataStore non e disponibile — cosi gli stessi BOT tornano
+partita dopo partita. Nel pannello Squad Jam, sotto il nome di ogni BOT
+compaiono classe, personalita, difficolta e statistiche.
+
+> **REGOLA FONDAMENTALE**: i BOT hanno le stesse limitazioni dei
+> giocatori umani — stessa percezione, stesso movimento, stesse armi,
+> munizioni, salute e risorse. Sono avversari e compagni credibili, non
+> cheat con statistiche gonfiate.
 
 ## Classi e bilanciamento (v0.3)
 

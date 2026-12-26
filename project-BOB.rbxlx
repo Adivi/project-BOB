@@ -318,6 +318,157 @@ function Config.GetLoadoutWeightKg(loadoutData, weaponsState)
 	return total
 end
 
+-- SQUAD JAM ------------------------------------------------------------------
+-- 6 squadre da 4 (umani + BOT a riempire), 10 minuti, fuoco amico attivo.
+-- Tutti i numeri della modalita vivono qui: tarali liberamente.
+Config.SquadJam = {
+	TeamCount = 6,
+	TeamSize = 4,
+	QueueSeconds = 30, -- attesa in lobby prima del via (tasto SKIP)
+	MatchSeconds = 600, -- 10 minuti
+	PointsHit = 10, -- colpire un avversario vivo
+	PointsKill = 50, -- eliminazione normale
+	PointsOneShotKill = 100, -- un colpo da salute piena: niente stato a terra
+	PointsRevive = 30, -- rianimare un compagno a terra
+	PointsTeamKill = -30, -- uccidere un compagno (fuoco amico)
+	RespawnBaseCost = 50, -- costo respawn: 50 * (respawn gia fatti + 1)
+	RespawnDelaySeconds = 5,
+	BleedoutSeconds = 30, -- tempo a terra prima dell'eliminazione
+	ReviveSeconds = 3, -- tieni premuto E vicino al compagno
+	ReviveRange = 8,
+	ReviveHealth = 40,
+	DownedHealth = 50, -- colpi extra necessari per finire un a-terra
+	BotShootRangeFactor = 0.75, -- i BOT sparano entro il 75% del raggio arma
+	TeamColors = {
+		Color3.fromRGB(255, 140, 40), -- arancione
+		Color3.fromRGB(60, 170, 255), -- azzurro
+		Color3.fromRGB(90, 210, 110), -- verde
+		Color3.fromRGB(255, 80, 110), -- rosa/rosso
+		Color3.fromRGB(255, 215, 70), -- giallo
+		Color3.fromRGB(180, 120, 255), -- viola
+	},
+
+	-- BOT --------------------------------------------------------------------
+	-- I BOT hanno le STESSE limitazioni fisiche e di equipaggiamento degli
+	-- umani: stessa salute, stessa stamina, stesso peso in kg che determina
+	-- la mobilita, stesse armi/armature/risorse e stessa capacita di 45 kg.
+	-- La difficolta NON tocca salute, danni o velocita: cambia solo
+	-- percezione e comportamento (tempi di reazione, precisione di mira,
+	-- rumore nelle decisioni, uso delle coperture e qualita/rapidita delle
+	-- informazioni condivise con la squadra). La personalita orienta le
+	-- scelte tattiche tramite pesi relativi, senza alcun bonus innato.
+	Bot = {
+		ViewRange = 220, -- stud: distanza massima di avvistamento visivo
+		ViewConeDegrees = 120, -- ampiezza del cono visivo frontale
+		CloseSenseRange = 25, -- stud: percezione ravvicinata fuori dal cono
+		MemorySeconds = 20, -- per quanto ricorda l'ultima posizione nota
+		TeamIntelSeconds = 15, -- validita delle informazioni di squadra
+		SearchSeconds = 8, -- durata della ricerca dopo aver perso il contatto
+		DebugState = false, -- true: mostra lo stato decisionale (solo debug)
+		ForceDifficulty = "", -- "" = nessuna forzatura; altrimenti chiave di Difficulties
+		-- Pesi percentuali per assegnare la difficolta quando non e forzata
+		-- ne fissata dal profilo.
+		DifficultyMix = { Rookie = 20, Soldier = 40, Veteran = 30, Elite = 10 },
+		-- Reaction/IntelDelay in secondi; Accuracy e FocusFire sono fattori;
+		-- DecisionNoise e CoverSkill vanno da 0 a 1; IntelError in stud.
+		Difficulties = {
+			Rookie = { Label = "Rookie", Reaction = 1.2, Accuracy = 0.55, DecisionNoise = 0.35, CoverSkill = 0.4, IntelDelay = 2.5, IntelError = 25, FocusFire = 0.4 },
+			Soldier = { Label = "Soldier", Reaction = 0.8, Accuracy = 0.75, DecisionNoise = 0.2, CoverSkill = 0.65, IntelDelay = 1.5, IntelError = 15, FocusFire = 0.65 },
+			Veteran = { Label = "Veteran", Reaction = 0.5, Accuracy = 0.92, DecisionNoise = 0.1, CoverSkill = 0.85, IntelDelay = 0.8, IntelError = 8, FocusFire = 0.85 },
+			Elite = { Label = "Elite", Reaction = 0.3, Accuracy = 1.05, DecisionNoise = 0.04, CoverSkill = 1.0, IntelDelay = 0.4, IntelError = 4, FocusFire = 1.0 },
+		},
+		-- Weights: pesi relativi (0-1) delle azioni candidate.
+		-- RetreatHealth/HealHealth: soglie di salute (su 100).
+		-- EngageRangeFactor: moltiplicatore degli EngageRanges di classe.
+		-- PeekSeconds/CoverSeconds: tempi di esposizione/copertura.
+		-- FollowDistance: distanza preferita dai compagni, in stud.
+		Personalities = {
+			-- Aggressivo: attacca e investiga, si ritira tardi, si espone a lungo.
+			Aggressive = {
+				Label = "Aggressive",
+				Weights = { Attack = 0.95, Flank = 0.65, Cover = 0.25, Retreat = 0.10, Heal = 0.30, Revive = 0.35, Share = 0.25, Investigate = 0.85, Patrol = 0.35 },
+				RetreatHealth = 15, HealHealth = 30, EngageRangeFactor = 1.15,
+				PeekSeconds = 2.2, CoverSeconds = 0.8, FollowDistance = 28,
+			},
+			-- Prudente: copertura, cura e ritirata prima di tutto.
+			Cautious = {
+				Label = "Cautious",
+				Weights = { Attack = 0.45, Flank = 0.35, Cover = 0.90, Retreat = 0.80, Heal = 0.85, Revive = 0.55, Share = 0.50, Investigate = 0.30, Patrol = 0.55 },
+				RetreatHealth = 40, HealHealth = 65, EngageRangeFactor = 0.90,
+				PeekSeconds = 0.8, CoverSeconds = 2.5, FollowDistance = 20,
+			},
+			-- Difensivo: tiene la posizione in copertura, pattuglia poco.
+			Defensive = {
+				Label = "Defensive",
+				Weights = { Attack = 0.40, Flank = 0.20, Cover = 0.95, Retreat = 0.55, Heal = 0.60, Revive = 0.60, Share = 0.45, Investigate = 0.25, Patrol = 0.15 },
+				RetreatHealth = 30, HealHealth = 55, EngageRangeFactor = 0.80,
+				PeekSeconds = 1.0, CoverSeconds = 3.0, FollowDistance = 14,
+			},
+			-- Opportunista: aggira e colpisce quando conviene.
+			Opportunist = {
+				Label = "Opportunist",
+				Weights = { Attack = 0.85, Flank = 0.95, Cover = 0.45, Retreat = 0.45, Heal = 0.40, Revive = 0.30, Share = 0.20, Investigate = 0.60, Patrol = 0.50 },
+				RetreatHealth = 25, HealHealth = 40, EngageRangeFactor = 1.00,
+				PeekSeconds = 1.5, CoverSeconds = 1.2, FollowDistance = 24,
+			},
+			-- Cooperativo: rianima, condivide risorse, resta vicino alla squadra.
+			Cooperative = {
+				Label = "Cooperative",
+				Weights = { Attack = 0.55, Flank = 0.30, Cover = 0.60, Retreat = 0.50, Heal = 0.75, Revive = 0.95, Share = 0.95, Investigate = 0.40, Patrol = 0.45 },
+				RetreatHealth = 30, HealHealth = 55, EngageRangeFactor = 0.90,
+				PeekSeconds = 1.2, CoverSeconds = 1.8, FollowDistance = 10,
+			},
+			-- Esploratore: investiga, pattuglia e aggira, lontano dai compagni.
+			Explorer = {
+				Label = "Explorer",
+				Weights = { Attack = 0.50, Flank = 0.75, Cover = 0.35, Retreat = 0.35, Heal = 0.45, Revive = 0.40, Share = 0.35, Investigate = 0.95, Patrol = 0.90 },
+				RetreatHealth = 25, HealHealth = 45, EngageRangeFactor = 1.05,
+				PeekSeconds = 1.4, CoverSeconds = 1.0, FollowDistance = 34,
+			},
+		},
+		-- Distanza di ingaggio preferita per classe { minima, massima } in stud:
+		-- deriva dal ruolo/equipaggiamento, non da bonus innati.
+		EngageRanges = {
+			PlayerKiller = { 25, 60 },
+			Tank = { 20, 55 },
+			Sniper = { 120, 220 },
+			Scout = { 25, 60 },
+			Support = { 40, 90 },
+		},
+		-- Roster dei BOT: callsign originali, classe/personalita/difficolta.
+		-- Variant (opzionale) sovrascrive campi del loadout di classe
+		-- (ArmorTier, Medikits, Food) restando entro la capacita di 45 kg:
+		-- il peso risultante continua a determinare la mobilita come per
+		-- un giocatore umano con lo stesso equipaggiamento.
+		Profiles = {
+			{ Name = "RAVEN-07", ClassName = "Sniper", Personality = "Cautious", Difficulty = "Veteran", Variant = { ArmorTier = "Light" } },
+			{ Name = "VIPER-03", ClassName = "PlayerKiller", Personality = "Aggressive", Difficulty = "Elite", Variant = { Medikits = 2, Food = 2 } },
+			{ Name = "GHOST-11", ClassName = "Scout", Personality = "Explorer", Difficulty = "Veteran", Variant = { ArmorTier = "Light" } },
+			{ Name = "FALCON-02", ClassName = "Scout", Personality = "Opportunist", Difficulty = "Soldier", Variant = { Food = 2 } },
+			{ Name = "BADGER-05", ClassName = "Tank", Personality = "Defensive", Difficulty = "Veteran", Variant = { Medikits = 3, Food = 2 } },
+			{ Name = "HAVEN-04", ClassName = "Support", Personality = "Cooperative", Difficulty = "Soldier", Variant = { Medikits = 4, Food = 3 } },
+			{ Name = "JACKAL-09", ClassName = "PlayerKiller", Personality = "Opportunist", Difficulty = "Soldier" },
+			{ Name = "ORCHID-06", ClassName = "Sniper", Personality = "Defensive", Difficulty = "Soldier", Variant = { Medikits = 2 } },
+			{ Name = "NOMAD-12", ClassName = "Scout", Personality = "Explorer", Difficulty = "Rookie", Variant = { Food = 3 } },
+			{ Name = "BASTION-01", ClassName = "Tank", Personality = "Cautious", Difficulty = "Soldier", Variant = { ArmorTier = "Heavy" } },
+			{ Name = "PULSE-08", ClassName = "Support", Personality = "Cooperative", Difficulty = "Veteran", Variant = { Medikits = 4, Food = 4 } },
+			{ Name = "EMBER-10", ClassName = "PlayerKiller", Personality = "Aggressive", Difficulty = "Rookie", Variant = { ArmorTier = "Medium" } },
+			{ Name = "WRAITH-13", ClassName = "Sniper", Personality = "Opportunist", Difficulty = "Elite", Variant = { ArmorTier = "Ultralight", Food = 2 } },
+			{ Name = "COBALT-14", ClassName = "Tank", Personality = "Defensive", Difficulty = "Rookie", Variant = { Medikits = 2, Food = 2 } },
+			{ Name = "MANTIS-15", ClassName = "Scout", Personality = "Aggressive", Difficulty = "Soldier", Variant = { ArmorTier = "Light", Food = 2 } },
+			{ Name = "LUMEN-16", ClassName = "Support", Personality = "Cautious", Difficulty = "Veteran", Variant = { Medikits = 3, Food = 4 } },
+			{ Name = "DUNE-17", ClassName = "PlayerKiller", Personality = "Explorer", Difficulty = "Soldier", Variant = { Food = 3 } },
+			{ Name = "HARBOR-18", ClassName = "Support", Personality = "Cooperative", Difficulty = "Rookie", Variant = { Medikits = 4, Food = 2 } },
+			{ Name = "ONYX-19", ClassName = "Sniper", Personality = "Cautious", Difficulty = "Soldier", Variant = { ArmorTier = "Medium", Medikits = 2 } },
+			{ Name = "RHINO-20", ClassName = "Tank", Personality = "Aggressive", Difficulty = "Veteran", Variant = { Food = 3 } },
+			{ Name = "QUIVER-21", ClassName = "Scout", Personality = "Cooperative", Difficulty = "Soldier", Variant = { Medikits = 3, Food = 2 } },
+			{ Name = "SOLACE-22", ClassName = "Support", Personality = "Defensive", Difficulty = "Elite", Variant = { Medikits = 5, Food = 4 } },
+			{ Name = "TALON-23", ClassName = "PlayerKiller", Personality = "Opportunist", Difficulty = "Veteran", Variant = { ArmorTier = "Medium", Medikits = 2 } },
+			{ Name = "ZEPHYR-24", ClassName = "Sniper", Personality = "Explorer", Difficulty = "Rookie", Variant = { ArmorTier = "Ultralight", Food = 2 } },
+		},
+	},
+}
+
 return Config
 ]]></string>
         </Properties>
@@ -427,6 +578,36 @@ Strings.Languages = {
 		["weapon.compact_pistol.name"] = "Compact Pistol",
 		["weapon.light_pistol.name"] = "Light Pistol",
 		["weapon.tooltip"] = "Hold right click to aim - 1/2 to switch weapon",
+
+		["squad.title"] = "SQUAD JAM",
+		["squad.queue"] = "Starting in {seconds}s - {players} in queue",
+		["squad.skip"] = "SKIP",
+		["squad.skip_wait"] = "SKIP ({done}/{total})",
+		["squad.team"] = "TEAM {team}",
+		["squad.points"] = "{points} pts",
+		["squad.time_left"] = "{time}",
+		["squad.alive"] = "ALIVE",
+		["squad.downed"] = "DOWNED",
+		["squad.eliminated"] = "ELIMINATED",
+		["squad.respawn_cost"] = "Respawn cost: {cost} pts",
+		["squad.respawn_wait"] = "Respawning in {seconds}s (cost {cost})",
+		["squad.respawn_no_points"] = "Not enough points to respawn ({cost} needed)",
+		["squad.downed_you"] = "YOU ARE DOWN - a teammate can revive you [hold E]",
+		["squad.revive_hint"] = "Hold E to revive your teammate",
+		["squad.toast_hit"] = "+{points} HIT",
+		["squad.toast_kill"] = "+{points} KILL",
+		["squad.toast_oneshot"] = "+{points} ONE SHOT KILL",
+		["squad.toast_revive"] = "+{points} REVIVE",
+		["squad.toast_teamkill"] = "{points} TEAM KILL",
+		["squad.toast_respawn"] = "-{cost} RESPAWN",
+		["squad.toast_contact"] = "CONTACT {direction} {distance}m",
+		["squad.toast_share_medikit"] = "{name} gave you a medikit",
+		["squad.toast_share_food"] = "{name} gave you food",
+		["squad.profile_stats"] = "{name} K{kills}/D{deaths} {points}pts",
+		["banner.squad_start"] = "SQUAD JAM - GO!",
+		["banner.squad_win"] = "TEAM {team} WINS SQUAD JAM",
+		["banner.squad_draw"] = "SQUAD JAM DRAW",
+		["banner.squad_queue"] = "SQUAD JAM queue - step on the orange pad",
 	},
 	it = {
 		["hud.health"] = "SALUTE",
@@ -507,6 +688,35 @@ Strings.Languages = {
 		["weapon.compact_pistol.name"] = "Pistola compatta",
 		["weapon.light_pistol.name"] = "Pistola leggera",
 		["weapon.tooltip"] = "Tasto destro per mirare - 1/2 per cambiare arma",
+		["squad.title"] = "SQUAD JAM",
+		["squad.queue"] = "Partenza tra {seconds}s - {players} in coda",
+		["squad.skip"] = "SALTA",
+		["squad.skip_wait"] = "SALTA ({done}/{total})",
+		["squad.team"] = "SQUADRA {team}",
+		["squad.points"] = "{points} punti",
+		["squad.time_left"] = "{time}",
+		["squad.alive"] = "VIVO",
+		["squad.downed"] = "A TERRA",
+		["squad.eliminated"] = "ELIMINATO",
+		["squad.respawn_cost"] = "Costo respawn: {cost} punti",
+		["squad.respawn_wait"] = "Respawn tra {seconds}s (costo {cost})",
+		["squad.respawn_no_points"] = "Punti insufficienti per il respawn (servono {cost})",
+		["squad.downed_you"] = "SEI A TERRA - un compagno puo rianimarti [tieni E]",
+		["squad.revive_hint"] = "Tieni premuto E per rianimare il compagno",
+		["squad.toast_hit"] = "+{points} COLPITO",
+		["squad.toast_kill"] = "+{points} KILL",
+		["squad.toast_oneshot"] = "+{points} KILL ONE SHOT",
+		["squad.toast_revive"] = "+{points} RIANIMAZIONE",
+		["squad.toast_teamkill"] = "{points} FUOCO AMICO",
+		["squad.toast_respawn"] = "-{cost} RESPAWN",
+		["squad.toast_contact"] = "CONTATTO {direction} {distance}m",
+		["squad.toast_share_medikit"] = "{name} ti ha dato un medikit",
+		["squad.toast_share_food"] = "{name} ti ha dato del cibo",
+		["squad.profile_stats"] = "{name} K{kills}/D{deaths} {points} punti",
+		["banner.squad_start"] = "SQUAD JAM - VIA!",
+		["banner.squad_win"] = "LA SQUADRA {team} VINCE LA SQUAD JAM",
+		["banner.squad_draw"] = "SQUAD JAM IN PAREGGIO",
+		["banner.squad_queue"] = "Coda SQUAD JAM - sali sul pad arancione",
 	},
 }
 
@@ -1155,6 +1365,42 @@ function Arena.Build()
 	spawn.Duration = 0
 	spawn.Parent = world
 
+	-- Ingresso SQUAD JAM in lobby: arco + pad arancione (toccalo per
+	-- entrare in coda) e 6 postazioni squadra da 4 slot ciascuna.
+	local squadTeamColors = {
+		Color3.fromRGB(255, 140, 40), Color3.fromRGB(60, 170, 255),
+		Color3.fromRGB(90, 210, 110), Color3.fromRGB(255, 80, 110),
+		Color3.fromRGB(255, 215, 70), Color3.fromRGB(180, 120, 255),
+	}
+	local padX, padZ = lobby.X + 48, lobby.Z + 38
+	for _, side in ipairs({ -9, 9 }) do
+		box(world, "SquadJamArchPost", padX + side, 8, padZ,
+			2.4, 16, 2.4, Color3.fromRGB(90, 62, 40), Enum.Material.Wood)
+	end
+	box(world, "SquadJamArchTop", padX, 17, padZ, 21, 2.4, 2.4,
+		Color3.fromRGB(90, 62, 40), Enum.Material.Wood)
+	sign(world, "SQUAD JAM", padX, 21.5, padZ, 30, 0)
+	local squadPad = disc(world, "SquadJamPad", padX, 0.55, padZ, 15, 1.1,
+		Color3.fromRGB(255, 140, 40), Enum.Material.SmoothPlastic)
+	squadPad.CanCollide = false
+	local squadSlots = {}
+	for team = 1, 6 do
+		local px = lobby.X - 62.5 + (team - 1) * 25
+		local pz = lobby.Z + 68
+		disc(world, "SquadPlatform" .. team, px, 0.45, pz, 20, 0.9,
+			squadTeamColors[team], Enum.Material.SmoothPlastic)
+		sign(world, "TEAM " .. team, px, 13, pz + 9, 17, 0)
+		squadSlots[team] = {}
+		for slot = 1, 4 do
+			local sx = px + (slot % 2 == 1 and -4.5 or 4.5)
+			local sz = pz + (slot <= 2 and -4.5 or 4.5)
+			disc(world, "SquadSlot", sx, 0.75, sz, 5, 0.6,
+				WHITE, Enum.Material.SmoothPlastic)
+			squadSlots[team][slot] = CFrame.lookAt(
+				Vector3.new(sx, 4, sz), Vector3.new(sx, 4, lobby.Z))
+		end
+	end
+
 	local targets = {}
 	for i = -2, 2 do
 		local tx = lobby.X + i * 24
@@ -1174,6 +1420,21 @@ function Arena.Build()
 			CFrame.lookAt(Vector3.new(240, 4, 0), Vector3.new(0, 4, 0)),
 		},
 		TargetPositions = targets,
+		SquadJamPad = squadPad,
+		SquadJamSlots = squadSlots,
+		-- Spawn squadra casuali sulla mappa (zone diverse, distanziati).
+		SquadJamSpawns = {
+			Vector3.new(-180, 5, -420), -- deserto ovest
+			Vector3.new(240, 5, -380), -- deserto est
+			Vector3.new(-300, 5, 0), -- margine citta / prateria
+			Vector3.new(330, 5, -40), -- campi
+			Vector3.new(470, 5, 170), -- campi sud / foresta nord
+			Vector3.new(330, 5, 430), -- foresta
+			Vector3.new(-40, 5, 430), -- ponte di ferro (riva ovest)
+			Vector3.new(-430, 5, 180), -- prateria sud
+			Vector3.new(-200, 5, 300), -- piedi montagne
+			Vector3.new(0, 5, -300), -- strada nord citta
+		},
 	}
 end
 
@@ -1193,6 +1454,8 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerScriptService = game:GetService("ServerScriptService")
 local Workspace = game:GetService("Workspace")
+local PathfindingService = game:GetService("PathfindingService")
+local DataStoreService = game:GetService("DataStoreService")
 
 Players.RespawnTime = 2
 
@@ -1225,6 +1488,10 @@ local DodgeRemote = makeRemote("Dodge")
 local HitMarkerRemote = makeRemote("HitMarker")
 local TracerRemote = makeRemote("Tracer")
 local BannerRemote = makeRemote("Banner")
+local SquadJamStateRemote = makeRemote("SquadJamState")
+local SquadJamSkipRemote = makeRemote("SquadJamSkip")
+local SquadJamReviveRemote = makeRemote("SquadJamRevive")
+local SquadJamToastRemote = makeRemote("SquadJamToast")
 
 -- Stato -------------------------------------------------------------------
 local playerData = {}
@@ -1811,6 +2078,1967 @@ for _, position in ipairs(world.TargetPositions) do
 	spawnTarget(position)
 end
 
+-- SQUAD JAM ------------------------------------------------------------------
+-- 6 squadre da 4: umani in coda dal pad in lobby, BOT a riempire.
+-- Punteggio squadra (mai negativo): colpito +10, kill +50, one shot +100,
+-- rianimazione +30, team kill -30, respawn 50/100/150... a carico squadra.
+local SJ = Config.SquadJam
+local squad = {
+	Phase = "Idle", -- Idle | Queue | Playing | Ended
+	Teams = {},
+	QueueEndsAt = 0,
+	EndsAt = 0,
+}
+local squadMembersByPlayer = {}
+local squadMembersByModel = {}
+local squadEmitNoise -- assegnata dal motore BOT (rumori spari)
+local squadBotOnDamaged -- assegnata dal motore BOT (allerta da colpo subito)
+
+local function squadResetTeams()
+	squad.Teams = {}
+	for teamIndex = 1, SJ.TeamCount do
+		squad.Teams[teamIndex] = { Points = 0, Spawn = nil, Members = {}, Intel = {}, FocusTarget = nil, FocusUntil = 0, LastPingAt = 0 }
+	end
+end
+squadResetTeams()
+
+local function squadMemberName(member)
+	return member.Name
+end
+
+local function squadToast(teamIndex, key, params)
+	for _, member in ipairs(squad.Teams[teamIndex].Members) do
+		if member.Kind == "Player" and member.Player.Parent then
+			SquadJamToastRemote:FireClient(member.Player, key, params)
+		end
+	end
+end
+
+local function squadAddPoints(teamIndex, delta, toastKey, toastParams)
+	local team = squad.Teams[teamIndex]
+	team.Points = math.max(0, team.Points + delta) -- mai negativo
+	if toastKey then
+		squadToast(teamIndex, toastKey, toastParams)
+	end
+end
+
+local squadSnapshot -- assegnata sotto
+local function squadBroadcast()
+	if squadSnapshot then
+		SquadJamStateRemote:FireAllClients(squadSnapshot())
+	end
+end
+
+squadSnapshot = function()
+	local snapshot = {
+		Phase = squad.Phase,
+		TimeLeft = 0,
+		Teams = {},
+	}
+	if squad.Phase == "Queue" then
+		snapshot.TimeLeft = math.max(0, math.ceil(squad.QueueEndsAt - os.clock()))
+	elseif squad.Phase == "Playing" then
+		snapshot.TimeLeft = math.max(0, math.ceil(squad.EndsAt - os.clock()))
+	end
+	local queued, skipped = 0, 0
+	for teamIndex, team in ipairs(squad.Teams) do
+		local members = {}
+		for _, member in ipairs(team.Members) do
+			if member.Kind == "Player" and squad.Phase == "Queue" then
+				queued = queued + 1
+				if member.Skip then
+					skipped = skipped + 1
+				end
+			end
+			table.insert(members, {
+				Name = squadMemberName(member),
+				PlayerUserId = member.Kind == "Player"
+					and member.Player.UserId or 0,
+				State = member.State,
+				IsBot = member.Kind == "Bot",
+				Subtitle = member.Subtitle or "",
+				StatsText = member.StatsText or "",
+				RespawnCost = SJ.RespawnBaseCost * (member.RespawnCount + 1),
+			})
+		end
+		snapshot.Teams[teamIndex] = { Points = team.Points, Members = members }
+	end
+	snapshot.Queued = queued
+	snapshot.Skipped = skipped
+	return snapshot
+end
+
+local function squadMemberHumanoid(member)
+	if member.Kind == "Player" then
+		local _, humanoid, root = getCharacter(member.Player)
+		return humanoid, root
+	end
+	if member.Model and member.Model.Parent then
+		return member.Model:FindFirstChildOfClass("Humanoid"),
+			member.Model:FindFirstChild("HumanoidRootPart")
+	end
+	return nil, nil
+end
+
+local function squadMemberPosition(member)
+	local _, root = squadMemberHumanoid(member)
+	return root and root.Position or nil
+end
+
+-- BOT: rig semplice costruito da codice, colore squadra, arma visibile.
+local function squadCreateBotModel(member, position)
+	local teamColor = SJ.TeamColors[member.Team]
+	local model = Instance.new("Model")
+	model.Name = member.Name
+
+	local function rigPart(name, size, offset, color)
+		local part = Instance.new("Part")
+		part.Name = name
+		part.Size = size
+		part.CFrame = CFrame.new(position + offset)
+		part.Color = color
+		part.Material = Enum.Material.SmoothPlastic
+		part.Anchored = false
+		part.CanCollide = false
+		part.TopSurface = Enum.SurfaceType.Smooth
+		part.BottomSurface = Enum.SurfaceType.Smooth
+		part.Parent = model
+		return part
+	end
+
+	local root = rigPart("HumanoidRootPart", Vector3.new(2, 2, 1),
+		Vector3.new(0, 3, 0), teamColor)
+	root.Transparency = 1
+	local torso = rigPart("Torso", Vector3.new(2, 2, 1),
+		Vector3.new(0, 3, 0), teamColor)
+	rigPart("Head", Vector3.new(1.2, 1.2, 1.2), Vector3.new(0, 4.7, 0),
+		Color3.fromRGB(245, 205, 150))
+	rigPart("Left Arm", Vector3.new(1, 2, 1), Vector3.new(-1.5, 3, 0), teamColor)
+	rigPart("Right Arm", Vector3.new(1, 2, 1), Vector3.new(1.5, 3, 0), teamColor)
+	rigPart("Left Leg", Vector3.new(1, 2, 1), Vector3.new(-0.5, 1, 0),
+		Color3.fromRGB(52, 56, 66))
+	rigPart("Right Leg", Vector3.new(1, 2, 1), Vector3.new(0.5, 1, 0),
+		Color3.fromRGB(52, 56, 66))
+	for _, part in ipairs(model:GetChildren()) do
+		if part ~= root then
+			local weld = Instance.new("WeldConstraint")
+			weld.Part0 = root
+			weld.Part1 = part
+			weld.Parent = part
+		end
+	end
+
+	-- Arma visibile: parti del Tool saldate al torso, in avanti.
+	local weaponId = Config.Classes[member.ClassName].Loadout.Primary
+	local tool = WeaponFactory.CreateWeapon(weaponId, Config.Weapons[weaponId])
+	local handle = tool:FindFirstChild("Handle")
+	for _, part in ipairs(tool:GetChildren()) do
+		if part:IsA("BasePart") and handle then
+			part.CFrame = CFrame.new(position + Vector3.new(0.7, 3.4, -1.2))
+				* (handle.CFrame:Inverse() * part.CFrame)
+			part.Parent = model
+			local weld = Instance.new("WeldConstraint")
+			weld.Part0 = torso
+			weld.Part1 = part
+			weld.Parent = part
+		end
+	end
+	tool:Destroy()
+
+	local humanoid = Instance.new("Humanoid")
+	humanoid.MaxHealth = Config.BaseHealth
+	humanoid.Health = Config.BaseHealth
+	humanoid.WalkSpeed = 8 -- parte da StartSpeed, accelera col peso
+	humanoid.HipHeight = 2
+	humanoid.DisplayName = member.Name
+	humanoid.Parent = model
+
+	local billboard = Instance.new("BillboardGui")
+	billboard.Size = UDim2.fromOffset(200, 44)
+	billboard.StudsOffset = Vector3.new(0, 3.4, 0)
+	billboard.MaxDistance = 140
+	billboard.Parent = root
+	local nameLabel = Instance.new("TextLabel")
+	nameLabel.Size = UDim2.fromScale(1, 1)
+	nameLabel.BackgroundTransparency = 1
+	nameLabel.Font = Enum.Font.GothamBold
+	nameLabel.TextSize = 15
+	nameLabel.TextColor3 = teamColor
+	nameLabel.TextStrokeTransparency = 0.4
+	nameLabel.Text = member.Name .. "\n" .. (member.Subtitle or "")
+	nameLabel.Parent = billboard
+
+	model.PrimaryPart = root
+	model.Parent = Workspace
+	root:SetNetworkOwner(nil)
+	member.Model = model
+	squadMembersByModel[model] = member
+	return model
+end
+
+-- Profili BOT persistenti: stesso callsign = stessa classe/personalita/
+-- livello a ogni partita. Statistiche cumulative in memoria di sessione,
+-- salvate su DataStore se disponibile (pcall: in Studio puo mancare).
+local botProfileStats = {}
+local botStatsStore = nil
+pcall(function()
+	botStatsStore = DataStoreService:GetDataStore("PROJECTBOB_BotProfiles_v1")
+end)
+if botStatsStore then
+	task.spawn(function()
+		local ok, saved = pcall(function()
+			return botStatsStore:GetAsync("profiles")
+		end)
+		if ok and typeof(saved) == "table" then
+			for name, stats in pairs(saved) do
+				if typeof(stats) == "table" then
+					botProfileStats[name] = stats
+				end
+			end
+		end
+	end)
+end
+local function squadBotStatsFor(name)
+	if not botProfileStats[name] then
+		botProfileStats[name] = { Matches = 0, Kills = 0, Deaths = 0,
+			Shots = 0, Hits = 0, Revives = 0, Points = 0 }
+	end
+	return botProfileStats[name]
+end
+local function squadSaveBotStats()
+	if not botStatsStore then
+		return
+	end
+	task.spawn(function()
+		pcall(function()
+			botStatsStore:SetAsync("profiles", botProfileStats)
+		end)
+	end)
+end
+local function squadBotSubtitle(member)
+	local botCfg = SJ.Bot
+	local personality = botCfg and botCfg.Personalities[member.Personality]
+	local difficulty = botCfg and botCfg.Difficulties[member.Difficulty]
+	return Config.Classes[member.ClassName].DisplayName
+		.. " \194\183 " .. (personality and personality.Label or member.Personality or "")
+		.. " \194\183 " .. (difficulty and difficulty.Label or member.Difficulty or "")
+end
+local function squadBotStatsText(member)
+	local stats = member.ProfileStats
+	if not stats then
+		return ""
+	end
+	return string.format("K%d/D%d \194\183 %d pts", stats.Kills, stats.Deaths, stats.Points)
+end
+
+local function squadResetMemberGear(member)
+	local class = Config.Classes[member.ClassName]
+	local loadoutData = cloneLoadout(class.Loadout)
+	if member.Variant then
+		for key, value in pairs(member.Variant) do
+			loadoutData[key] = value
+		end
+	end
+	member.Loadout = loadoutData
+	member.WeaponsState = {}
+	for _, weaponId in ipairs({ loadoutData.Primary, loadoutData.Secondary }) do
+		if weaponId and Config.Weapons[weaponId] then
+			local reserve = weaponId == loadoutData.Primary
+				and loadoutData.PrimaryReserve or loadoutData.SecondaryReserve
+			member.WeaponsState[weaponId] = {
+				Ammo = Config.Weapons[weaponId].Magazine,
+				Reserve = reserve or Config.Weapons[weaponId].DefaultReserve,
+				Reloading = false, ReloadEndsAt = 0, LastShotAt = 0,
+			}
+		end
+	end
+	local armor = Config.ArmorTiers[loadoutData.ArmorTier]
+	member.ArmorPoints = armor and armor.Points or 0
+	member.ArmorTier = loadoutData.ArmorTier
+	member.WeaponId = loadoutData.Primary
+	member.Medikits = loadoutData.Medikits or 0
+	member.Food = loadoutData.Food or 0
+	member.Stamina = Config.BaseStamina
+	member.LastShotAt = 0
+	member.State = "Alive"
+	member.DownedHealth = 0
+	member.LastAttacker = nil
+	member.ReviveProgress = 0
+	member.Subtitle = squadBotSubtitle(member)
+	member.StatsText = squadBotStatsText(member)
+	-- Stato AI: percezione/memoria/stato macchina. Nessuna conoscenza
+	-- automatica dei nemici: solo contatti visti/uditi/comunicati.
+	member.AI = {
+		State = "Patrol", CurrentSpeed = 8, Memory = {}, Noise = nil,
+		Target = nil, TargetPos = nil, TargetSeenAt = 0, EngageReadyAt = 0,
+		Destination = nil, Waypoints = nil, WaypointIndex = 1,
+		PathToken = 0, PathDest = nil, PathAt = 0,
+		NextPerceiveAt = os.clock() + math.random() * 0.25,
+		NextDecideAt = os.clock() + math.random() * 0.6,
+		BurstLeft = 0, BurstPauseUntil = 0, Channel = nil, ChannelEndsAt = 0,
+		CoverPos = nil, CoverUntil = 0, PeekUntil = 0, LastCoverAt = 0,
+		SearchPoints = nil, SearchIndex = 1, ObjectiveIndex = math.random(1, 6),
+		Anchor = nil, LastHurtAt = 0, LastStaminaDrainAt = 0,
+		LastProgressPos = nil, LastProgressAt = os.clock(), ShareCooldownUntil = 0,
+		StrafeDir = 1, StrafeUntil = 0,
+	}
+end
+
+local function squadFormationOffset(index)
+	local offsets = {
+		Vector3.new(0, 0, 0), Vector3.new(6, 0, 4),
+		Vector3.new(-6, 0, 4), Vector3.new(0, 0, 9),
+	}
+	return offsets[((index - 1) % #offsets) + 1]
+end
+
+local squadEliminate -- dichiarazione anticipata
+local function squadDownMember(member, attacker)
+	member.State = "Downed"
+	member.DownedHealth = SJ.DownedHealth
+	member.DownedUntil = os.clock() + SJ.BleedoutSeconds
+	member.LastAttacker = attacker
+	local humanoid = squadMemberHumanoid(member)
+	if humanoid then
+		humanoid.Health = 1
+		humanoid.WalkSpeed = 0
+	end
+	if member.Kind == "Player" then
+		local data = playerData[member.Player]
+		if data then
+			data.Frozen = true
+			updateSpeed(member.Player)
+		end
+	end
+	squadBroadcast()
+end
+
+squadEliminate = function(member, attacker, oneShot)
+	if member.State == "Eliminated" then
+		return
+	end
+	member.State = "Eliminated"
+	member.RespawnAt = os.clock() + SJ.RespawnDelaySeconds
+	if member.ProfileStats then
+		member.ProfileStats.Deaths = member.ProfileStats.Deaths + 1
+	end
+	if attacker and attacker ~= member and attacker.Team ~= member.Team
+		and attacker.ProfileStats then
+		attacker.ProfileStats.Kills = attacker.ProfileStats.Kills + 1
+		attacker.ProfileStats.Points = attacker.ProfileStats.Points
+			+ (oneShot and SJ.PointsOneShotKill or SJ.PointsKill)
+	end
+	-- Punteggio eliminazione.
+	if attacker and attacker ~= member then
+		if attacker.Team == member.Team then
+			squadAddPoints(member.Team, SJ.PointsTeamKill,
+				"squad.toast_teamkill", { points = SJ.PointsTeamKill })
+		elseif oneShot then
+			squadAddPoints(attacker.Team, SJ.PointsOneShotKill,
+				"squad.toast_oneshot", { points = SJ.PointsOneShotKill })
+		else
+			squadAddPoints(attacker.Team, SJ.PointsKill,
+				"squad.toast_kill", { points = SJ.PointsKill })
+		end
+		local leaderstats = attacker.Kind == "Player"
+			and attacker.Player:FindFirstChild("leaderstats") or nil
+		if leaderstats and leaderstats:FindFirstChild("Kills")
+			and attacker.Team ~= member.Team then
+			leaderstats.Kills.Value = leaderstats.Kills.Value + 1
+		end
+	end
+	-- Niente drop in Squad Jam: equipaggiamento ripristinato al respawn.
+	if member.Kind == "Bot" then
+		if member.Model then
+			squadMembersByModel[member.Model] = nil
+			member.Model:Destroy()
+			member.Model = nil
+		end
+	else
+		local data = playerData[member.Player]
+		if data then
+			data.Frozen = true
+			updateSpeed(member.Player)
+		end
+		removeWeaponTools(member.Player)
+		healFull(member.Player)
+		teleport(member.Player, world.LobbySpawn)
+	end
+	squadBroadcast()
+end
+
+-- Danno Squad Jam: fuoco amico pieno, armatura separata, stato a terra,
+-- one shot da salute piena salta l'a-terra. Ritorna true se a segno.
+local function squadApplyDamage(attacker, victim, damage)
+	if squad.Phase ~= "Playing" or not victim
+		or victim.State == "Eliminated" then
+		return false
+	end
+	local humanoid = squadMemberHumanoid(victim)
+	if not humanoid then
+		return false
+	end
+	local sameTeam = attacker and attacker.Team == victim.Team
+
+	if victim.State == "Downed" then
+		victim.DownedHealth = victim.DownedHealth - damage
+		if victim.DownedHealth <= 0 then
+			squadEliminate(victim, attacker or victim.LastAttacker, false)
+		end
+		return true
+	end
+
+	-- Armatura: giocatore da playerData, BOT dal member.
+	local armorPoints, armorTier
+	if victim.Kind == "Player" then
+		local data = playerData[victim.Player]
+		armorPoints = data and data.ArmorPoints or 0
+		armorTier = data and data.Loadout.ArmorTier or "None"
+	else
+		armorPoints = victim.ArmorPoints or 0
+		armorTier = victim.ArmorTier or "None"
+	end
+	local healthDamage = damage
+	if armorPoints > 0 then
+		local armor = Config.ArmorTiers[armorTier]
+		local absorbed = math.min(armorPoints, damage * (armor and armor.Absorb or 0))
+		healthDamage = damage - absorbed
+		if victim.Kind == "Player" then
+			local data = playerData[victim.Player]
+			if data then
+				data.ArmorPoints = data.ArmorPoints - absorbed
+				syncAttributes(victim.Player)
+				updateSpeed(victim.Player)
+			end
+		else
+			victim.ArmorPoints = victim.ArmorPoints - absorbed
+		end
+	end
+
+	if attacker and not sameTeam and attacker ~= victim then
+		if attacker.ProfileStats then
+			attacker.ProfileStats.Hits = attacker.ProfileStats.Hits + 1
+			attacker.ProfileStats.Points = attacker.ProfileStats.Points + SJ.PointsHit
+		end
+		squadAddPoints(attacker.Team, SJ.PointsHit,
+			"squad.toast_hit", { points = SJ.PointsHit })
+	end
+	victim.LastAttacker = attacker
+	if squadBotOnDamaged then
+		squadBotOnDamaged(victim, attacker)
+	end
+
+	if healthDamage >= humanoid.Health then
+		local wasFull = humanoid.Health >= humanoid.MaxHealth - 0.01
+		if wasFull then
+			squadEliminate(victim, attacker, true) -- ONE SHOT
+		else
+			squadDownMember(victim, attacker)
+		end
+	else
+		humanoid:TakeDamage(healthDamage)
+	end
+	squadBroadcast()
+	return true
+end
+
+local function squadRevive(reviver, victim)
+	if victim.State ~= "Downed" then
+		return
+	end
+	victim.State = "Alive"
+	victim.DownedHealth = 0
+	victim.ReviveProgress = 0
+	local humanoid = squadMemberHumanoid(victim)
+	if humanoid then
+		humanoid.Health = SJ.ReviveHealth
+	end
+	if victim.Kind == "Player" then
+		local data = playerData[victim.Player]
+		if data then
+			data.Frozen = false
+			updateSpeed(victim.Player)
+		end
+	end
+	if reviver and reviver.Team == victim.Team and reviver ~= victim then
+		if reviver.ProfileStats then
+			reviver.ProfileStats.Revives = reviver.ProfileStats.Revives + 1
+			reviver.ProfileStats.Points = reviver.ProfileStats.Points + SJ.PointsRevive
+		end
+		squadAddPoints(reviver.Team, SJ.PointsRevive,
+			"squad.toast_revive", { points = SJ.PointsRevive })
+	end
+	squadBroadcast()
+end
+
+local function squadRespawnMember(member)
+	local team = squad.Teams[member.Team]
+	local index = 1
+	for i, other in ipairs(team.Members) do
+		if other == member then
+			index = i
+		end
+	end
+	local spawnCFrame = CFrame.new(team.Spawn + squadFormationOffset(index)
+		+ Vector3.new(0, 2, 0))
+	if member.Kind == "Bot" then
+		squadResetMemberGear(member)
+		squadCreateBotModel(member, team.Spawn + squadFormationOffset(index))
+	else
+		local data = playerData[member.Player]
+		member.State = "Alive"
+		member.DownedHealth = 0
+		member.LastAttacker = nil
+		if data then
+			data.Frozen = false
+		end
+		healFull(member.Player)
+		refillLoadout(member.Player)
+		giveWeapons(member.Player)
+		teleport(member.Player, spawnCFrame)
+		updateSpeed(member.Player)
+		syncAttributes(member.Player)
+	end
+	squadBroadcast()
+end
+
+local function squadEndMatch()
+	if squad.Phase ~= "Playing" then
+		return
+	end
+	squad.Phase = "Ended"
+	for _, team in ipairs(squad.Teams) do
+		for _, member in ipairs(team.Members) do
+			member.StatsText = squadBotStatsText(member)
+		end
+	end
+	squadSaveBotStats()
+	local bestTeam, bestPoints, tied = nil, -1, false
+	for teamIndex, team in ipairs(squad.Teams) do
+		if team.Points > bestPoints then
+			bestTeam, bestPoints, tied = teamIndex, team.Points, false
+		elseif team.Points == bestPoints then
+			tied = true
+		end
+	end
+	if tied then
+		banner("banner.squad_draw", "banner.returning_lobby")
+	else
+		banner("banner.squad_win", "banner.returning_lobby", { team = bestTeam })
+	end
+	squadBroadcast()
+	task.wait(10)
+	for _, team in ipairs(squad.Teams) do
+		for _, member in ipairs(team.Members) do
+			if member.Kind == "Bot" then
+				if member.Model then
+					squadMembersByModel[member.Model] = nil
+					member.Model:Destroy()
+					member.Model = nil
+				end
+			elseif member.Player.Parent then
+				local data = playerData[member.Player]
+				if data then
+					data.Frozen = false
+				end
+				member.Player:SetAttribute("SquadTeam", 0)
+				healFull(member.Player)
+				refillLoadout(member.Player)
+				giveWeapons(member.Player)
+				teleport(member.Player, world.LobbySpawn)
+				updateSpeed(member.Player)
+				syncAttributes(member.Player)
+			end
+		end
+	end
+	squadMembersByPlayer = {}
+	squadMembersByModel = {}
+	squadResetTeams()
+	squad.Phase = "Idle"
+	squadBroadcast()
+	banner("banner.title", "banner.waiting")
+end
+
+local function squadStartMatch()
+	if squad.Phase ~= "Queue" then
+		return
+	end
+	squad.Phase = "Playing"
+	squad.EndsAt = os.clock() + SJ.MatchSeconds
+	-- Spawn casuali senza ripetizioni tra i punti della mappa.
+	local spawnPool = {}
+	for _, spawn in ipairs(world.SquadJamSpawns) do
+		table.insert(spawnPool, spawn)
+	end
+	for i = #spawnPool, 2, -1 do
+		local j = math.random(1, i)
+		spawnPool[i], spawnPool[j] = spawnPool[j], spawnPool[i]
+	end
+	-- Pesca profili dal roster senza duplicati, distribuendo i livelli
+	-- forti tra le squadre (niente squadra tutta Elite).
+	local botCfg = SJ.Bot
+	local profilePool = {}
+	for _, profile in ipairs(botCfg.Profiles) do
+		table.insert(profilePool, profile)
+	end
+	for i = #profilePool, 2, -1 do
+		local j = math.random(1, i)
+		profilePool[i], profilePool[j] = profilePool[j], profilePool[i]
+	end
+	local difficultyRank = { Rookie = 1, Soldier = 2, Veteran = 3, Elite = 4 }
+	table.sort(profilePool, function(a, b)
+		return (difficultyRank[a.Difficulty] or 2) > (difficultyRank[b.Difficulty] or 2)
+	end)
+	local teamStrength = {}
+	for teamIndex = 1, SJ.TeamCount do
+		teamStrength[teamIndex] = 0
+	end
+	for _, profile in ipairs(profilePool) do
+		local bestTeam, bestStrength = nil, math.huge
+		for teamIndex, team in ipairs(squad.Teams) do
+			if #team.Members < SJ.TeamSize
+				and teamStrength[teamIndex] < bestStrength then
+				bestTeam, bestStrength = teamIndex, teamStrength[teamIndex]
+			end
+		end
+		if not bestTeam then
+			break
+		end
+		local difficulty = profile.Difficulty
+		if botCfg.ForceDifficulty ~= "" and botCfg.Difficulties[botCfg.ForceDifficulty] then
+			difficulty = botCfg.ForceDifficulty
+		end
+		local bot = {
+			Kind = "Bot", Name = profile.Name, Team = bestTeam,
+			ClassName = profile.ClassName, Personality = profile.Personality,
+			Difficulty = difficulty, Variant = profile.Variant,
+			State = "Alive", RespawnCount = 0, Skip = false,
+			ProfileStats = squadBotStatsFor(profile.Name),
+		}
+		bot.ProfileStats.Matches = bot.ProfileStats.Matches + 1
+		teamStrength[bestTeam] = teamStrength[bestTeam]
+			+ (difficultyRank[difficulty] or 2)
+		table.insert(squad.Teams[bestTeam].Members, bot)
+	end
+	for teamIndex, team in ipairs(squad.Teams) do
+		team.Points = 0
+		team.Spawn = spawnPool[teamIndex]
+		-- I BOT sono assegnati sotto dal roster profili, bilanciati.
+		for index, member in ipairs(team.Members) do
+			member.RespawnCount = 0
+			if member.Kind == "Bot" then
+				squadResetMemberGear(member)
+				squadCreateBotModel(member,
+					team.Spawn + squadFormationOffset(index))
+			else
+				member.State = "Alive"
+				member.DownedHealth = 0
+				member.LastAttacker = nil
+				local data = playerData[member.Player]
+				if data then
+					data.Frozen = false
+				end
+				healFull(member.Player)
+				refillLoadout(member.Player)
+				giveWeapons(member.Player)
+				teleport(member.Player, CFrame.new(
+					team.Spawn + squadFormationOffset(index) + Vector3.new(0, 2, 0)))
+				updateSpeed(member.Player)
+				syncAttributes(member.Player)
+			end
+		end
+	end
+	banner("banner.squad_start", "")
+	squadBroadcast()
+end
+
+local function squadJoinQueue(player)
+	if squad.Phase ~= "Idle" and squad.Phase ~= "Queue" then
+		return
+	end
+	if squadMembersByPlayer[player] or isParticipant(player) then
+		return
+	end
+	local data = playerData[player]
+	if not data then
+		return
+	end
+	for teamIndex, team in ipairs(squad.Teams) do
+		if #team.Members < SJ.TeamSize then
+			local member = {
+				Kind = "Player",
+				Player = player,
+				Name = player.DisplayName,
+				Team = teamIndex,
+				ClassName = data.ClassName,
+				State = "Alive",
+				RespawnCount = 0,
+				Skip = false,
+			}
+			table.insert(team.Members, member)
+			squadMembersByPlayer[player] = member
+			player:SetAttribute("SquadTeam", teamIndex)
+			data.Frozen = true
+			healFull(player)
+			teleport(player, world.SquadJamSlots[teamIndex][#team.Members])
+			updateSpeed(player)
+			if squad.Phase == "Idle" then
+				squad.Phase = "Queue"
+				squad.QueueEndsAt = os.clock() + SJ.QueueSeconds
+				banner("banner.squad_queue", "banner.get_ready")
+			end
+			squadBroadcast()
+			return
+		end
+	end
+end
+
+local padDebounce = {}
+if world.SquadJamPad then
+	world.SquadJamPad.Touched:Connect(function(hit)
+		local character = hit:FindFirstAncestorOfClass("Model")
+		local player = character and Players:GetPlayerFromCharacter(character)
+		if not player then
+			return
+		end
+		local now = os.clock()
+		if padDebounce[player] and now - padDebounce[player] < 1 then
+			return
+		end
+		padDebounce[player] = now
+		squadJoinQueue(player)
+	end)
+end
+
+SquadJamSkipRemote.OnServerEvent:Connect(function(player)
+	local member = squadMembersByPlayer[player]
+	if not member or squad.Phase ~= "Queue" then
+		return
+	end
+	member.Skip = true
+	local queued, skipped = 0, 0
+	for _, team in ipairs(squad.Teams) do
+		for _, other in ipairs(team.Members) do
+			if other.Kind == "Player" then
+				queued = queued + 1
+				if other.Skip then
+					skipped = skipped + 1
+				end
+			end
+		end
+	end
+	if queued > 0 and skipped >= queued then
+		squadStartMatch()
+	else
+		squadBroadcast()
+	end
+end)
+
+-- Rianimazione umana: tieni premuto E vicino a un compagno a terra.
+local reviveHeld = {}
+SquadJamReviveRemote.OnServerEvent:Connect(function(player, held)
+	reviveHeld[player] = held == true
+end)
+
+-- Loop principale Squad Jam: timer coda/partita, bleedout, revive,
+-- respawn a pagamento, fine anticipata.
+task.spawn(function()
+	local lastBroadcast = 0
+	while true do
+		task.wait(0.25)
+		local now = os.clock()
+		if squad.Phase == "Queue" then
+			local queued = 0
+			for _, team in ipairs(squad.Teams) do
+				for _, member in ipairs(team.Members) do
+					if member.Kind == "Player" then
+						queued = queued + 1
+					end
+				end
+			end
+			if queued == 0 then
+				squadResetTeams()
+				squadMembersByPlayer = {}
+				squad.Phase = "Idle"
+				squadBroadcast()
+			elseif now >= squad.QueueEndsAt then
+				squadStartMatch()
+			end
+		elseif squad.Phase == "Playing" then
+			local activeTeams = 0
+			for teamIndex, team in ipairs(squad.Teams) do
+				local teamActive = false
+				for _, member in ipairs(team.Members) do
+					if member.State == "Alive" or member.State == "Downed" then
+						teamActive = true
+					end
+					if member.State == "Downed" and now >= (member.DownedUntil or 0) then
+						squadEliminate(member, member.LastAttacker, false)
+					end
+					if member.State == "Eliminated"
+						and now >= (member.RespawnAt or 0) then
+						local cost = SJ.RespawnBaseCost * (member.RespawnCount + 1)
+						if team.Points >= cost then
+							team.Points = team.Points - cost
+							member.RespawnCount = member.RespawnCount + 1
+							squadToast(teamIndex, "squad.toast_respawn",
+								{ cost = cost })
+							squadRespawnMember(member)
+							teamActive = true
+						end
+						-- Punti insufficienti: resta eliminato, ricontrolla
+						-- ogni giro se la squadra guadagna punti.
+					end
+				end
+				if teamActive then
+					activeTeams = activeTeams + 1
+				end
+			end
+			-- Revive umano in corso (E tenuto premuto).
+			for player, held in pairs(reviveHeld) do
+				if held then
+					local member = squadMembersByPlayer[player]
+					if member and member.State == "Alive" then
+						local myPosition = squadMemberPosition(member)
+						for _, teammate in ipairs(squad.Teams[member.Team].Members) do
+							if teammate.State == "Downed" and myPosition then
+								local targetPosition = squadMemberPosition(teammate)
+								if targetPosition
+									and (targetPosition - myPosition).Magnitude <= SJ.ReviveRange then
+									teammate.ReviveProgress =
+										(teammate.ReviveProgress or 0) + 0.25
+									if teammate.ReviveProgress >= SJ.ReviveSeconds then
+										squadRevive(member, teammate)
+									end
+								end
+							end
+						end
+					end
+				end
+			end
+			if now >= squad.EndsAt or activeTeams <= 1 then
+				squadEndMatch()
+			end
+		end
+		if squad.Phase ~= "Idle" and now - lastBroadcast >= 1 then
+			lastBroadcast = now
+			squadBroadcast()
+		end
+	end
+end)
+
+-- ============================================================================
+-- MOTORE BOT (riusabile: funzioni non legate alla sola Squad Jam dove
+-- ragionevole, per predisporre l'integrazione in altre modalita).
+-- REGOLA FONDAMENTALE: un BOT ha le stesse limitazioni fisiche e di
+-- equipaggiamento di un umano. Niente velocita maggiorata, munizioni
+-- infinite, mira perfetta o conoscenza delle posizioni avversarie:
+-- l'efficacia viene solo dalla qualita delle decisioni (Utility AI).
+-- Cinque capacita: percezione, movimento, combattimento, sopravvivenza,
+-- cooperazione. Personalita e difficolta sono pesi/parametri decisionali.
+-- ============================================================================
+local BOT = SJ.Bot
+local botObjectives = {
+	Vector3.new(0, 4, 0), Vector3.new(-180, 4, -300),
+	Vector3.new(300, 4, -60), Vector3.new(-320, 4, 120),
+	Vector3.new(120, 4, 330), Vector3.new(-60, 4, -430),
+}
+
+local function botPersonality(bot)
+	return BOT.Personalities[bot.Personality] or BOT.Personalities.Cooperative
+end
+local function botDifficulty(bot)
+	return BOT.Difficulties[bot.Difficulty] or BOT.Difficulties.Soldier
+end
+local function botThreshold(value, fallback)
+	if not value then
+		return fallback
+	end
+	return value > 1 and value / 100 or value
+end
+local function botWeightKg(bot)
+	local definition = {
+		Primary = bot.Loadout.Primary, Secondary = bot.Loadout.Secondary,
+		ArmorTier = bot.Loadout.ArmorTier,
+		Medikits = bot.Medikits, Food = bot.Food,
+	}
+	return Config.GetLoadoutWeightKg(definition, bot.WeaponsState)
+end
+local function botWeaponState(bot)
+	return bot.WeaponsState[bot.WeaponId], Config.Weapons[bot.WeaponId]
+end
+local function flatDirection(fromPos, toPos)
+	local delta = Vector3.new(toPos.X - fromPos.X, 0, toPos.Z - fromPos.Z)
+	if delta.Magnitude < 0.01 then
+		return Vector3.zero, 0
+	end
+	return delta.Unit, delta.Magnitude
+end
+
+-- Linea di vista: bloccata da edifici/rocce/alberi, libera se il primo
+-- impatto e un personaggio (bersaglio o altro membro) o niente.
+local function botLineOfSight(fromPos, toPos, excludeModel)
+	local delta = toPos - fromPos
+	if delta.Magnitude < 0.1 then
+		return true
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { excludeModel, lootFolder }
+	params.IgnoreWater = true
+	local result = Workspace:Raycast(fromPos, delta, params)
+	if not result then
+		return true
+	end
+	local hitModel = result.Instance:FindFirstAncestorOfClass("Model")
+	if hitModel and (squadMembersByModel[hitModel]
+		or Players:GetPlayerFromCharacter(hitModel)) then
+		return true
+	end
+	return (result.Position - toPos).Magnitude <= 3
+end
+
+local function compassDirection(fromPos, toPos)
+	local delta = toPos - fromPos
+	local angle = math.deg(math.atan2(delta.X, -delta.Z))
+	local names = { "N", "NE", "E", "SE", "S", "SW", "W", "NW" }
+	local index = math.floor(((angle + 360) % 360) / 45 + 0.5) % 8 + 1
+	return names[index]
+end
+
+-- Cooperazione: intel di squadra (posizione approssimata + eta, mai esatta
+-- istantanea per chi non ha visto) e ping HUD agli umani della squadra.
+local function botShareIntel(bot, enemy, position, kind)
+	local team = squad.Teams[bot.Team]
+	local difficulty = botDifficulty(bot)
+	local error = kind == "Visual" and difficulty.IntelError
+		or difficulty.IntelError * 2
+	local approx = position + Vector3.new(
+		math.random(-error, error), 0, math.random(-error, error))
+	team.Intel[enemy] = {
+		Pos = approx, At = os.clock(),
+		AvailableAt = os.clock() + difficulty.IntelDelay, Kind = kind,
+	}
+	local now = os.clock()
+	if kind == "Visual" and now - team.LastPingAt >= 6 then
+		team.LastPingAt = now
+		for _, member in ipairs(team.Members) do
+			if member.Kind == "Player" and member.Player.Parent then
+				local humanPos = squadMemberPosition(member)
+				if humanPos then
+					SquadJamToastRemote:FireClient(member.Player,
+						"squad.toast_contact", {
+							direction = compassDirection(humanPos, position),
+							distance = math.floor((position - humanPos).Magnitude),
+						})
+				end
+			end
+		end
+	end
+end
+
+-- Rumori: spari udibili entro RollOffMax dell'arma, posizione approssimata
+-- con errore crescente con la distanza. Solo squadre nemiche ascoltano.
+squadEmitNoise = function(position, weaponId, sourceMember)
+	if squad.Phase ~= "Playing" or not sourceMember then
+		return
+	end
+	local weapon = Config.Weapons[weaponId]
+	local radius = weapon and weapon.Sound and weapon.Sound.RollOffMax or 200
+	for teamIndex, team in ipairs(squad.Teams) do
+		if teamIndex ~= sourceMember.Team then
+			for _, bot in ipairs(team.Members) do
+				if bot.Kind == "Bot" and bot.State == "Alive" and bot.AI then
+					local botPos = squadMemberPosition(bot)
+					if botPos then
+						local distance = (position - botPos).Magnitude
+						if distance <= radius then
+							local error = 4 + distance * 0.09
+							bot.AI.Noise = {
+								Pos = position + Vector3.new(
+									math.random(-error, error), 0,
+									math.random(-error, error)),
+								At = os.clock(), Source = sourceMember,
+							}
+							botShareIntel(bot, sourceMember, position, "Noise")
+						end
+					end
+				end
+			end
+		end
+	end
+end
+
+-- Essere colpiti rivela la direzione approssimata dell'attaccante e
+-- interrompe cure/canali in corso.
+squadBotOnDamaged = function(victim, attacker)
+	if victim.Kind ~= "Bot" or not victim.AI then
+		return
+	end
+	local ai = victim.AI
+	ai.LastHurtAt = os.clock()
+	ai.Channel = nil
+	if attacker and attacker ~= victim and attacker.Team ~= victim.Team then
+		local myPos = squadMemberPosition(victim)
+		local attackerPos = squadMemberPosition(attacker)
+		if myPos and attackerPos then
+			local direction, distance = flatDirection(myPos, attackerPos)
+			local investigateDistance = math.min(distance, 55)
+			ai.Noise = {
+				Pos = myPos + direction * investigateDistance
+					+ Vector3.new(math.random(-10, 10), 0, math.random(-10, 10)),
+				At = os.clock(), Source = attacker,
+			}
+			ai.NextDecideAt = 0 -- rivaluta subito
+		end
+	end
+end
+
+-- 1) PERCEZIONE: vista con raggio/cono/LOS, memoria ultima posizione.
+local function botPerceive(bot, now)
+	local ai = bot.AI
+	local _, root = squadMemberHumanoid(bot)
+	local myPos = root and root.Position
+	if not myPos then
+		return
+	end
+	local look = root.CFrame.LookVector
+	local cosCone = math.cos(math.rad(BOT.ViewConeDegrees / 2))
+	for teamIndex, team in ipairs(squad.Teams) do
+		if teamIndex ~= bot.Team then
+			for _, enemy in ipairs(team.Members) do
+				if enemy.State == "Alive" then
+					local enemyPos = squadMemberPosition(enemy)
+					if enemyPos then
+						local direction, distance = flatDirection(myPos, enemyPos)
+						local inView = distance <= BOT.ViewRange
+							and (distance <= BOT.CloseSenseRange
+								or direction:Dot(Vector3.new(look.X, 0, look.Z).Unit) >= cosCone)
+						if inView and botLineOfSight(myPos + Vector3.new(0, 2.5, 0),
+							enemyPos + Vector3.new(0, 2.5, 0), bot.Model) then
+							local known = ai.Memory[enemy]
+							if not known or now - known.SeenAt > 2 then
+								-- Tempo di reazione prima di poter sparare.
+								ai.EngageReadyAt = now + botDifficulty(bot).Reaction
+									* (0.85 + math.random() * 0.3)
+							end
+							ai.Memory[enemy] = { Pos = enemyPos, At = now, SeenAt = now }
+							botShareIntel(bot, enemy, enemyPos, "Visual")
+						end
+					end
+				end
+			end
+		end
+	end
+	for enemy, memory in pairs(ai.Memory) do
+		if enemy.State == "Eliminated" or now - memory.At > BOT.MemorySeconds then
+			ai.Memory[enemy] = nil
+		end
+	end
+	if ai.Noise and now - ai.Noise.At > BOT.MemorySeconds then
+		ai.Noise = nil
+	end
+	local team = squad.Teams[bot.Team]
+	for enemy, intel in pairs(team.Intel) do
+		if enemy.State == "Eliminated"
+			or now - intel.At > BOT.TeamIntelSeconds then
+			team.Intel[enemy] = nil
+		end
+	end
+end
+
+-- Nemici conosciuti: memoria propria (esatta se vista di recente) +
+-- intel di squadra (approssimata, con ritardo). Nient'altro esiste.
+local function botKnownEnemies(bot, now)
+	local known = {}
+	local team = squad.Teams[bot.Team]
+	for enemy, memory in pairs(bot.AI.Memory) do
+		if enemy.State == "Alive" or enemy.State == "Downed" then
+			known[enemy] = { Member = enemy, Pos = memory.Pos,
+				Age = now - memory.At, Exact = now - memory.SeenAt <= 1.5 }
+		end
+	end
+	for enemy, intel in pairs(team.Intel) do
+		if not known[enemy] and now >= intel.AvailableAt
+			and (enemy.State == "Alive" or enemy.State == "Downed") then
+			known[enemy] = { Member = enemy, Pos = intel.Pos,
+				Age = now - intel.At, Exact = false }
+		end
+	end
+	local list = {}
+	for _, entry in pairs(known) do
+		table.insert(list, entry)
+	end
+	return list
+end
+
+local function botTeammatesNear(bot, radius)
+	local myPos = squadMemberPosition(bot)
+	local count, nearest, nearestDistance = 0, nil, math.huge
+	if not myPos then
+		return 0, nil, math.huge
+	end
+	for _, mate in ipairs(squad.Teams[bot.Team].Members) do
+		if mate ~= bot and mate.State == "Alive" then
+			local pos = squadMemberPosition(mate)
+			local distance = pos and (pos - myPos).Magnitude
+			if distance and distance <= radius then
+				count = count + 1
+			end
+			if distance and distance < nearestDistance then
+				nearest, nearestDistance = mate, distance
+			end
+		end
+	end
+	return count, nearest, nearestDistance
+end
+
+local function botLeader(bot)
+	local best, bestHealth = nil, -1
+	for _, mate in ipairs(squad.Teams[bot.Team].Members) do
+		if mate.State == "Alive" then
+			if mate.Kind == "Player" then
+				return mate
+			end
+			local humanoid = squadMemberHumanoid(mate)
+			local health = humanoid and humanoid.Health or 0
+			if mate ~= bot and health > bestHealth then
+				best, bestHealth = mate, health
+			end
+		end
+	end
+	return best
+end
+
+-- Copertura: punto vicino dove la LOS dal nemico conosciuto e bloccata.
+local function botFindCover(bot, threatPos)
+	local myPos = squadMemberPosition(bot)
+	if not myPos or not threatPos then
+		return nil
+	end
+	local quality = botDifficulty(bot).CoverSkill
+	local samples = math.floor(8 + quality * 10)
+	local best, bestScore = nil, -math.huge
+	for i = 1, samples do
+		local angle = (i / samples) * math.pi * 2 + math.random() * 0.4
+		local radius = 12 + math.random() * 22
+		local candidate = myPos + Vector3.new(
+			math.cos(angle) * radius, 0, math.sin(angle) * radius)
+		if not botLineOfSight(threatPos + Vector3.new(0, 2.5, 0),
+			candidate + Vector3.new(0, 2.5, 0), bot.Model) then
+			local score = -radius + math.random() * 6 * (1.1 - quality)
+			if score > bestScore then
+				best, bestScore = candidate, score
+			end
+		end
+	end
+	return best
+end
+
+-- 2) MOVIMENTO: accelerazione/peso/stamina come gli umani, pathfinding
+-- con cache e fallback, anti-incastro.
+local function botRequestPath(bot, destination)
+	local ai = bot.AI
+	ai.PathToken = ai.PathToken + 1
+	local token = ai.PathToken
+	ai.PathDest = destination
+	ai.PathAt = os.clock()
+	local myPos = squadMemberPosition(bot)
+	if not myPos then
+		return
+	end
+	task.spawn(function()
+		local path = PathfindingService:CreatePath({
+			AgentRadius = 2, AgentHeight = 5,
+			AgentCanJump = true, WaypointSpacing = 8,
+		})
+		local ok = pcall(function()
+			path:ComputeAsync(myPos, destination)
+		end)
+		if ok and ai.PathToken == token and path.Status == Enum.PathStatus.Success then
+			ai.Waypoints = path:GetWaypoints()
+			ai.WaypointIndex = 2
+		elseif ai.PathToken == token then
+			ai.Waypoints = nil -- fallback: Move diretto
+		end
+	end)
+end
+
+local function botMoveToward(bot, destination, dt, speedCap, facePos)
+	local ai = bot.AI
+	local humanoid, root = squadMemberHumanoid(bot)
+	if not humanoid or not root or not destination then
+		return 0
+	end
+	local myPos = root.Position
+	local direction, distance = flatDirection(myPos, destination)
+	local movement = Config.GetMovement(botWeightKg(bot))
+	local weightKg = botWeightKg(bot)
+	-- Stamina: stesse regole degli umani.
+	local drain = Config.StaminaDrainForSpeed(ai.CurrentSpeed, weightKg)
+	if drain > 0 and bot.Stamina > 0 then
+		bot.Stamina = math.max(0, bot.Stamina - drain * dt)
+		ai.LastStaminaDrainAt = os.clock()
+	elseif os.clock() - ai.LastStaminaDrainAt > 0.75 then
+		bot.Stamina = math.min(Config.BaseStamina,
+			bot.Stamina + movement.StaminaRegen * dt)
+	end
+	local desired = speedCap or movement.MaxSpeed
+	if bot.Stamina <= 0 then
+		desired = math.min(desired, movement.WalkSpeed)
+	end
+	if distance < 3 then
+		desired = 0
+	end
+	-- Accelerazione progressiva; curva/inversione frenano (inerzia).
+	local velocity = root.AssemblyLinearVelocity
+	local flatVelocity = Vector3.new(velocity.X, 0, velocity.Z)
+	if flatVelocity.Magnitude > 4 and direction.Magnitude > 0 then
+		local alignment = flatVelocity.Unit:Dot(direction)
+		if alignment < 0.5 then
+			ai.CurrentSpeed = math.max(8,
+				ai.CurrentSpeed - movement.TurnBrake * dt * (1 - alignment))
+		end
+	end
+	if ai.CurrentSpeed < desired then
+		ai.CurrentSpeed = math.min(desired,
+			ai.CurrentSpeed + movement.Acceleration * dt)
+	else
+		ai.CurrentSpeed = math.max(desired,
+			ai.CurrentSpeed - movement.StopDecel * dt)
+	end
+	humanoid.WalkSpeed = math.max(ai.CurrentSpeed, desired > 0 and 8 or 0)
+	if facePos then
+		humanoid.AutoRotate = false
+		local flat = Vector3.new(facePos.X, myPos.Y, facePos.Z)
+		if (flat - myPos).Magnitude > 1 then
+			root.CFrame = CFrame.lookAt(myPos, flat)
+		end
+	else
+		humanoid.AutoRotate = true
+	end
+	-- Waypoint pathfinding per tragitti lunghi, diretto per i corti.
+	local moveTarget = destination
+	if distance > 40 then
+		if not ai.PathDest or (ai.PathDest - destination).Magnitude > 18
+			or os.clock() - ai.PathAt > 2.5 then
+			botRequestPath(bot, destination)
+		end
+		if ai.Waypoints and ai.Waypoints[ai.WaypointIndex] then
+			local waypoint = ai.Waypoints[ai.WaypointIndex]
+			moveTarget = waypoint.Position
+			local _, waypointDistance = flatDirection(myPos, moveTarget)
+			if waypointDistance < 4 then
+				if waypoint.Action == Enum.PathWaypointAction.Jump then
+					humanoid.Jump = true
+				end
+				ai.WaypointIndex = ai.WaypointIndex + 1
+			end
+		end
+	else
+		ai.Waypoints = nil
+	end
+	local moveDirection = flatDirection(myPos, moveTarget)
+	if desired > 0 and moveDirection.Magnitude > 0 then
+		humanoid:Move(moveDirection)
+	else
+		humanoid:Move(Vector3.zero)
+	end
+	-- Anti-incastro: nessun progresso -> salto + strafe + nuovo percorso.
+	if os.clock() - ai.LastProgressAt >= 2 then
+		if ai.LastProgressPos and desired > 0 and distance > 12
+			and (myPos - ai.LastProgressPos).Magnitude < 3 then
+			humanoid.Jump = true
+			ai.Waypoints = nil
+			ai.PathDest = nil
+			ai.StrafeDir = -ai.StrafeDir
+			humanoid:Move(Vector3.new(direction.Z, 0, -direction.X) * ai.StrafeDir)
+		end
+		ai.LastProgressPos = myPos
+		ai.LastProgressAt = os.clock()
+	end
+	return distance
+end
+
+local function botStop(bot, dt)
+	local humanoid = squadMemberHumanoid(bot)
+	if humanoid then
+		humanoid:Move(Vector3.zero)
+	end
+	bot.AI.CurrentSpeed = math.max(0,
+		bot.AI.CurrentSpeed - Config.GetMovement(botWeightKg(bot)).StopDecel * dt)
+	if humanoid then
+		humanoid.WalkSpeed = bot.AI.CurrentSpeed
+	end
+end
+
+-- 3) COMBATTIMENTO: raffiche, lead, munizioni reali, ricarica.
+local function botStartReload(bot)
+	local state, weapon = botWeaponState(bot)
+	if not state or state.Reloading or state.Reserve <= 0
+		or state.Ammo >= weapon.Magazine then
+		return false
+	end
+	state.Reloading = true
+	state.ReloadEndsAt = os.clock() + weapon.ReloadSeconds
+	return true
+end
+
+local function botShoot(bot, target, targetPos, now)
+	local ai = bot.AI
+	local state, weapon = botWeaponState(bot)
+	local myPos = squadMemberPosition(bot)
+	if not state or not weapon or not myPos or state.Reloading then
+		return
+	end
+	if state.Ammo <= 0 then
+		if not botStartReload(bot) then
+			-- Primaria finita: passa alla secondaria se ha colpi.
+			local secondary = bot.Loadout.Secondary
+			local secondaryState = secondary and bot.WeaponsState[secondary]
+			if secondaryState
+				and (secondaryState.Ammo > 0 or secondaryState.Reserve > 0) then
+				bot.WeaponId = secondary
+				botStartReload(bot)
+			end
+		end
+		return
+	end
+	if now < ai.EngageReadyAt or now < ai.BurstPauseUntil then
+		return
+	end
+	if now - state.LastShotAt < weapon.FireCooldown then
+		return
+	end
+	local origin = myPos + Vector3.new(0, 2.5, 0)
+	local _, targetRoot = squadMemberHumanoid(target)
+	local targetVelocity = targetRoot and targetRoot.AssemblyLinearVelocity
+		or Vector3.zero
+	local distance = (targetPos - myPos).Magnitude
+	-- Lead semplice sul bersaglio in movimento.
+	local aimPoint = targetPos + Vector3.new(0, 2.5, 0)
+		+ Vector3.new(targetVelocity.X, 0, targetVelocity.Z)
+			* math.clamp(distance / 700, 0, 0.35)
+	if not botLineOfSight(origin, aimPoint, bot.Model) then
+		return
+	end
+	state.LastShotAt = now
+	state.Ammo = state.Ammo - 1
+	if bot.ProfileStats then
+		bot.ProfileStats.Shots = bot.ProfileStats.Shots + 1
+	end
+	-- Dispersione: arma, difficolta, distanza, movimento proprio/bersaglio.
+	-- Mai mira perfetta: il raggio perturbato decide davvero l'impatto.
+	local difficulty = botDifficulty(bot)
+	local spreadDegrees = weapon.SpreadAim
+		+ distance / 90
+		+ ai.CurrentSpeed / 14
+		+ Vector3.new(targetVelocity.X, 0, targetVelocity.Z).Magnitude / 30
+	spreadDegrees = spreadDegrees / math.max(difficulty.Accuracy, 0.2)
+	local direction = (aimPoint - origin).Unit
+	local spread = math.rad(spreadDegrees)
+	direction = (CFrame.lookAt(Vector3.zero, direction)
+		* CFrame.Angles(
+			math.rad((math.random() * 2 - 1) * spreadDegrees),
+			math.rad((math.random() * 2 - 1) * spreadDegrees), 0)).LookVector
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { bot.Model, lootFolder }
+	params.IgnoreWater = true
+	local result = Workspace:Raycast(origin + direction * 2,
+		direction * weapon.Range, params)
+	local endPosition = result and result.Position
+		or (origin + direction * weapon.Range)
+	TracerRemote:FireAllClients(origin, endPosition,
+		Config.Classes[bot.ClassName].Color, bot.WeaponId, 0)
+	squadEmitNoise(origin, bot.WeaponId, bot)
+	-- Raffiche con pause (automatiche); Hecate: colpo singolo mirato.
+	if weapon.Automatic then
+		if ai.BurstLeft <= 0 then
+			ai.BurstLeft = math.random(3, 7)
+		end
+		ai.BurstLeft = ai.BurstLeft - 1
+		if ai.BurstLeft <= 0 then
+			ai.BurstPauseUntil = now + 0.45 + math.random() * 0.5
+		end
+	else
+		ai.BurstPauseUntil = now + 0.35 + math.random() * 0.4
+	end
+	if not result then
+		return
+	end
+	local hitModel = result.Instance:FindFirstAncestorOfClass("Model")
+	local victim = hitModel and (squadMembersByModel[hitModel]
+		or (Players:GetPlayerFromCharacter(hitModel)
+			and squadMembersByPlayer[Players:GetPlayerFromCharacter(hitModel)]))
+	if not victim or victim == bot or victim.State == "Eliminated" then
+		return
+	end
+	-- Fuoco amico reale: anche un compagno sulla linea puo essere colpito.
+	local hitDistance = (result.Position - origin).Magnitude
+	local falloff = 1
+	if hitDistance > weapon.FalloffStart then
+		local alpha = math.clamp((hitDistance - weapon.FalloffStart)
+			/ (weapon.FalloffEnd - weapon.FalloffStart), 0, 1)
+		falloff = 1 - alpha * (1 - weapon.MinDamageFactor)
+	end
+	local damage = weapon.Damage * falloff
+	if result.Instance.Name == "Head" then
+		damage = damage * weapon.HeadshotMultiplier
+	end
+	if squadApplyDamage(bot, victim, damage)
+		and victim.Kind == "Player" and victim.Team ~= bot.Team then
+		HitMarkerRemote:FireClient(victim.Player,
+			math.floor(damage + 0.5), false, false, false)
+	end
+	if state.Ammo <= 0 then
+		botStartReload(bot)
+	end
+end
+
+local function botAmmoFraction(bot)
+	local state, weapon = botWeaponState(bot)
+	if not state or not weapon then
+		return 0
+	end
+	return (state.Ammo + state.Reserve) / (weapon.Magazine + weapon.DefaultReserve)
+end
+local function botHasAnyAmmo(bot)
+	for _, state in pairs(bot.WeaponsState) do
+		if state.Ammo > 0 or state.Reserve > 0 then
+			return true
+		end
+	end
+	return false
+end
+
+-- 4/5) SOPRAVVIVENZA + COOPERAZIONE: cure, food, condivisione.
+local function botUseChannel(bot, kind, seconds, now)
+	local ai = bot.AI
+	if ai.Channel then
+		return false
+	end
+	ai.Channel = kind
+	ai.ChannelEndsAt = now + seconds
+	return true
+end
+
+local function botShareResources(bot, now)
+	local ai = bot.AI
+	if now < ai.ShareCooldownUntil then
+		return false
+	end
+	local myPos = squadMemberPosition(bot)
+	if not myPos then
+		return false
+	end
+	for _, mate in ipairs(squad.Teams[bot.Team].Members) do
+		if mate ~= bot and mate.State == "Alive" then
+			local matePos = squadMemberPosition(mate)
+			if matePos and (matePos - myPos).Magnitude <= 14 then
+				local mateHumanoid = squadMemberHumanoid(mate)
+				local mateHealth = mateHumanoid
+					and mateHumanoid.Health / mateHumanoid.MaxHealth or 1
+				local canShareMedikit = bot.Medikits > 1
+					or (bot.ClassName == "Support" and bot.Medikits > 0)
+				if mateHealth < 0.45 and canShareMedikit then
+					bot.Medikits = bot.Medikits - 1
+					if mate.Kind == "Player" then
+						local data = playerData[mate.Player]
+						if data then
+							data.Medikits = data.Medikits + 1
+							syncAttributes(mate.Player)
+							SquadJamToastRemote:FireClient(mate.Player,
+								"squad.toast_share_medikit", { name = bot.Name })
+						end
+					else
+						mate.Medikits = (mate.Medikits or 0) + 1
+					end
+					ai.ShareCooldownUntil = now + 20
+					return true
+				end
+				local mateStamina = mate.Kind == "Player"
+					and playerData[mate.Player] and playerData[mate.Player].Stamina
+					or mate.Stamina or 100
+				if mateStamina <= 1 and bot.Food > 1 then
+					bot.Food = bot.Food - 1
+					if mate.Kind == "Player" then
+						local data = playerData[mate.Player]
+						if data then
+							data.Food = data.Food + 1
+							syncAttributes(mate.Player)
+							SquadJamToastRemote:FireClient(mate.Player,
+								"squad.toast_share_food", { name = bot.Name })
+						end
+					else
+						mate.Food = (mate.Food or 0) + 1
+					end
+					ai.ShareCooldownUntil = now + 20
+					return true
+				end
+			end
+		end
+	end
+	return false
+end
+
+-- SISTEMA DECISIONALE: Utility AI con isteresi e rumore da difficolta.
+local function botDecide(bot, now)
+	local ai = bot.AI
+	local personality = botPersonality(bot)
+	local weights = personality.Weights
+	local difficulty = botDifficulty(bot)
+	local humanoid = squadMemberHumanoid(bot)
+	local myPos = squadMemberPosition(bot)
+	if not humanoid or not myPos then
+		return
+	end
+	local healthFrac = humanoid.Health / humanoid.MaxHealth
+	local known = botKnownEnemies(bot, now)
+	local matesNear = botTeammatesNear(bot, 70)
+	-- Bersaglio: focus fire di squadra, opportunista sui vulnerabili.
+	local team = squad.Teams[bot.Team]
+	local target, targetEntry = nil, nil
+	local bestTargetScore = -math.huge
+	for _, entry in ipairs(known) do
+		if entry.Member.State == "Alive" then
+			local distance = (entry.Pos - myPos).Magnitude
+			local enemyHumanoid = squadMemberHumanoid(entry.Member)
+			local enemyHealth = enemyHumanoid
+				and enemyHumanoid.Health / enemyHumanoid.MaxHealth or 1
+			local score = -distance / 12 - entry.Age * 2
+			if team.FocusTarget == entry.Member and now < team.FocusUntil then
+				score = score + 30 * difficulty.FocusFire
+			end
+			if bot.Personality == "Opportunist" then
+				score = score + (1 - enemyHealth) * 45
+			end
+			if entry.Exact then
+				score = score + 12
+			end
+			if score > bestTargetScore then
+				bestTargetScore, target, targetEntry = score, entry.Member, entry
+			end
+		end
+	end
+	ai.Target, ai.TargetPos = target, targetEntry and targetEntry.Pos
+	if target and targetEntry.Exact then
+		team.FocusTarget = target
+		team.FocusUntil = now + 6
+	end
+	local targetDistance = targetEntry
+		and (targetEntry.Pos - myPos).Magnitude or math.huge
+	local downedMate, downedDistance = nil, math.huge
+	for _, mate in ipairs(team.Members) do
+		if mate.State == "Downed" then
+			local pos = squadMemberPosition(mate)
+			local distance = pos and (pos - myPos).Magnitude
+			if distance and distance < downedDistance then
+				downedMate, downedDistance = mate, distance
+			end
+		end
+	end
+	ai.DownedMate = downedMate
+	local ammoFrac = botAmmoFraction(bot)
+	local hasAmmo = botHasAnyAmmo(bot)
+	local underFire = now - ai.LastHurtAt < 2.5
+	local outnumbered = #known > matesNear + 1
+	local retreatHealth = botThreshold(personality.RetreatHealth, 0.3)
+	local healHealth = botThreshold(personality.HealHealth, 0.45)
+	local scores = {}
+	scores.Attack = target and hasAmmo
+		and (55 + healthFrac * 25 + ammoFrac * 15
+			- math.max(0, targetDistance - 160) / 8
+			- (outnumbered and 28 or 0)) * (weights.Attack or 1) or -100
+	scores.Flank = target and hasAmmo
+		and (38 + (bot.ClassName == "Scout" and 22 or 0)
+			+ (outnumbered and 10 or 0)) * (weights.Flank or 1) or -100
+	scores.Cover = target
+		and ((underFire and 62 or 30) + (1 - healthFrac) * 30)
+			* (weights.Cover or 1) or -100
+	scores.Retreat = ((healthFrac < retreatHealth and 75 or 0)
+		+ (not hasAmmo and 80 or 0)
+		+ (outnumbered and healthFrac < 0.6 and 45 or 0)
+		+ (matesNear == 0 and #known >= 3 and bot.ClassName ~= "Tank" and 40 or 0))
+		* (weights.Retreat or 1)
+	if scores.Retreat <= 0 then
+		scores.Retreat = -100
+	end
+	scores.Heal = bot.Medikits > 0 and healthFrac < healHealth
+		and (70 + (1 - healthFrac) * 40 - (underFire and 25 or 0))
+			* (weights.Heal or 1) or -100
+	local enemyNearDowned = false
+	if downedMate then
+		for _, entry in ipairs(known) do
+			local downedPos = squadMemberPosition(downedMate)
+			if downedPos and (entry.Pos - downedPos).Magnitude < 45 then
+				enemyNearDowned = true
+			end
+		end
+	end
+	scores.Revive = downedMate
+		and (85 - downedDistance / 4
+			- (enemyNearDowned and bot.Personality ~= "Cooperative"
+				and bot.ClassName ~= "Tank" and 35 or 0))
+			* (weights.Revive or 1) or -100
+	scores.Share = (bot.Medikits > 1 or bot.Food > 1)
+		and 26 * (weights.Share or 1) or -100
+	scores.Investigate = (ai.Noise or (target and not targetEntry.Exact))
+		and 48 * (weights.Investigate or 1) or -100
+	scores.Patrol = 30 * (weights.Patrol or 1)
+		+ (bot.Stamina < 25 and 12 or 0)
+	local actionState = {
+		Attack = "Engage", Flank = "Engage", Cover = "Cover",
+		Retreat = "Retreat", Heal = "Heal", Revive = "Revive",
+		Share = "Support", Investigate = "Investigate", Patrol = "Patrol",
+	}
+	local bestAction, bestScore = "Patrol", -math.huge
+	for action, score in pairs(scores) do
+		local adjusted = score
+			+ math.random() * 60 * difficulty.DecisionNoise
+		if actionState[action] == ai.State then
+			adjusted = adjusted + 9 -- isteresi anti-oscillazione
+		end
+		if adjusted > bestScore then
+			bestAction, bestScore = action, adjusted
+		end
+	end
+	ai.Action = bestAction
+	ai.State = actionState[bestAction]
+	if BOT.DebugState then
+		local humanoidRef = squadMemberHumanoid(bot)
+		if humanoidRef then
+			humanoidRef.DisplayName = bot.Name .. " [" .. ai.State .. "]"
+		end
+	end
+end
+
+local function botFormationDestination(bot, leader)
+	local leaderPos = squadMemberPosition(leader)
+	local myPos = squadMemberPosition(bot)
+	if not leaderPos or not myPos then
+		return nil
+	end
+	local personality = botPersonality(bot)
+	local follow = personality.FollowDistance or 18
+	local _, leaderRoot = squadMemberHumanoid(leader)
+	local forward = leaderRoot and leaderRoot.CFrame.LookVector or Vector3.new(0, 0, -1)
+	local right = Vector3.new(-forward.Z, 0, forward.X)
+	local roleOffset = Vector3.zero
+	if bot.ClassName == "Tank" then
+		roleOffset = forward * 14 -- avanza per primo
+	elseif bot.ClassName == "Sniper" then
+		roleOffset = -forward * 22 -- resta indietro
+	elseif bot.ClassName == "Scout" then
+		roleOffset = right * 26 -- laterale
+	elseif bot.ClassName == "Support" then
+		roleOffset = -forward * 6
+	else
+		roleOffset = right * -16
+	end
+	if bot.Personality == "Explorer" then
+		roleOffset = roleOffset + right * 55
+	end
+	local destination = leaderPos + roleOffset
+	local _, distance = flatDirection(myPos, destination)
+	if distance < follow * 0.55 then
+		return nil -- gia in formazione
+	end
+	return destination
+end
+
+local function botTick(bot, now, dt)
+	local ai = bot.AI
+	local humanoid, root = squadMemberHumanoid(bot)
+	local myPos = root and root.Position
+	if not humanoid or not myPos or bot.State ~= "Alive" then
+		return
+	end
+	-- Ricarica completata / canali cura-food.
+	local state, weapon = botWeaponState(bot)
+	if state and state.Reloading and now >= state.ReloadEndsAt then
+		local taken = math.min(weapon.Magazine - state.Ammo, state.Reserve)
+		state.Ammo = state.Ammo + taken
+		state.Reserve = state.Reserve - taken
+		state.Reloading = false
+	end
+	if ai.Channel and now >= ai.ChannelEndsAt then
+		if ai.Channel == "Medikit" and bot.Medikits > 0 then
+			bot.Medikits = bot.Medikits - 1
+			humanoid.Health = math.min(humanoid.MaxHealth,
+				humanoid.Health + Config.Items.Medikit.Heal)
+		elseif ai.Channel == "Food" and bot.Food > 0 then
+			bot.Food = bot.Food - 1
+			bot.Stamina = math.min(Config.BaseStamina,
+				bot.Stamina + Config.Items.Food.Energy)
+		end
+		ai.Channel = nil
+		ai.NextDecideAt = 0
+	end
+	if now >= ai.NextPerceiveAt then
+		ai.NextPerceiveAt = now + 0.25
+		botPerceive(bot, now)
+	end
+	if now >= ai.NextDecideAt then
+		ai.NextDecideAt = now + 0.4 + math.random() * 0.4
+		botDecide(bot, now)
+	end
+	local personality = botPersonality(bot)
+	local movement = Config.GetMovement(botWeightKg(bot))
+	local speedCap = movement.MaxSpeed
+	if bot.Stamina < 25 and ai.State == "Patrol" then
+		speedCap = movement.WalkSpeed -- recupera stamina
+		if bot.Food > 0 and bot.Stamina < 12 and not ai.Channel then
+			botUseChannel(bot, "Food", Config.Items.Food.UseSeconds, now)
+		end
+	end
+	local target, targetPos = ai.Target, ai.TargetPos
+	if target and (target.State == "Eliminated") then
+		target, targetPos = nil, nil
+	end
+	local exactTargetPos = target and ai.Memory[target]
+		and now - ai.Memory[target].SeenAt <= 1.5
+		and squadMemberPosition(target) or nil
+
+	if ai.State == "Revive" and ai.DownedMate
+		and ai.DownedMate.State == "Downed" then
+		local matePos = squadMemberPosition(ai.DownedMate)
+		if matePos then
+			local distance = (matePos - myPos).Magnitude
+			if distance <= SJ.ReviveRange then
+				botStop(bot, dt)
+				ai.DownedMate.ReviveProgress =
+					(ai.DownedMate.ReviveProgress or 0) + dt
+				if ai.DownedMate.ReviveProgress >= SJ.ReviveSeconds then
+					squadRevive(bot, ai.DownedMate)
+					ai.NextDecideAt = 0
+				end
+			else
+				botMoveToward(bot, matePos, dt, speedCap)
+				if exactTargetPos then
+					botShoot(bot, target, exactTargetPos, now)
+				end
+			end
+		end
+	elseif ai.State == "Heal" then
+		local threatPos = targetPos or (ai.Noise and ai.Noise.Pos)
+		if threatPos and now - ai.LastCoverAt > 2 then
+			ai.LastCoverAt = now
+			ai.CoverPos = botFindCover(bot, threatPos) or ai.CoverPos
+		end
+		if ai.CoverPos and (ai.CoverPos - myPos).Magnitude > 5 then
+			botMoveToward(bot, ai.CoverPos, dt, speedCap)
+		else
+			botStop(bot, dt)
+			if not ai.Channel and bot.Medikits > 0 then
+				botUseChannel(bot, "Medikit", 3, now)
+			end
+		end
+	elseif ai.State == "Cover" and targetPos then
+		if now - ai.LastCoverAt > 2.5 then
+			ai.LastCoverAt = now
+			ai.CoverPos = botFindCover(bot, targetPos) or ai.CoverPos
+			ai.CoverUntil = now + (personality.CoverSeconds or 1.6)
+			ai.PeekUntil = ai.CoverUntil + (personality.PeekSeconds or 1.4)
+		end
+		if state and state.Ammo <= weapon.Magazine * 0.25 then
+			botStartReload(bot)
+		end
+		if ai.CoverPos and now < ai.CoverUntil then
+			botMoveToward(bot, ai.CoverPos, dt, speedCap, targetPos)
+		elseif exactTargetPos then
+			-- Peek: sporgiti verso il nemico e spara con LOS.
+			local peekPos = ai.CoverPos
+				and ai.CoverPos + flatDirection(ai.CoverPos, targetPos) * 7
+				or myPos
+			botMoveToward(bot, peekPos, dt, movement.WalkSpeed, exactTargetPos)
+			botShoot(bot, target, exactTargetPos, now)
+			if now >= ai.PeekUntil then
+				ai.LastCoverAt = 0
+			end
+		else
+			botMoveToward(bot, targetPos, dt, speedCap)
+		end
+	elseif ai.State == "Retreat" then
+		local _, nearestMate = botTeammatesNear(bot, math.huge)
+		local destination = nearestMate and squadMemberPosition(nearestMate)
+			or squad.Teams[bot.Team].Spawn or Vector3.new(0, 4, 0)
+		if targetPos and now - ai.LastCoverAt > 2 then
+			ai.LastCoverAt = now
+			local cover = botFindCover(bot, targetPos)
+			if cover then
+				destination = cover
+			end
+		end
+		botMoveToward(bot, destination, dt, speedCap, exactTargetPos)
+		if exactTargetPos and botHasAnyAmmo(bot) then
+			botShoot(bot, target, exactTargetPos, now) -- fuoco di copertura
+		end
+		if bot.Medikits > 0
+			and humanoid.Health / humanoid.MaxHealth < 0.5
+			and now - ai.LastHurtAt > 2 and not ai.Channel then
+			botUseChannel(bot, "Medikit", 3, now)
+		end
+	elseif ai.State == "Engage" and targetPos then
+		local range = BOT.EngageRanges[bot.ClassName] or { 30, 80 }
+		local factor = personality.EngageRangeFactor or 1
+		local minRange, maxRange = range[1] * factor, range[2] * factor
+		local distance = (targetPos - myPos).Magnitude
+		local destination = nil
+		if ai.Action == "Flank" then
+			local direction = flatDirection(myPos, targetPos)
+			local side = Vector3.new(direction.Z, 0, -direction.X) * ai.StrafeDir
+			destination = targetPos - direction * (minRange + 18) + side * 55
+		elseif distance > maxRange then
+			destination = targetPos
+		elseif distance < minRange then
+			local away = flatDirection(targetPos, myPos)
+			destination = myPos + away * (minRange - distance + 8)
+		end
+		if state and (state.Ammo <= 0
+			or (state.Ammo <= weapon.Magazine * 0.2 and distance > maxRange)) then
+			botStartReload(bot)
+		end
+		if destination then
+			botMoveToward(bot, destination, dt, speedCap, exactTargetPos)
+		else
+			-- Strafe leggero in fascia di ingaggio, niente bersaglio fermo.
+			if now >= ai.StrafeUntil then
+				ai.StrafeUntil = now + 0.8 + math.random()
+				if math.random() < 0.5 then
+					ai.StrafeDir = -ai.StrafeDir
+				end
+			end
+			local direction = flatDirection(myPos, targetPos)
+			local side = Vector3.new(direction.Z, 0, -direction.X) * ai.StrafeDir
+			humanoid.AutoRotate = false
+			root.CFrame = CFrame.lookAt(myPos,
+				Vector3.new(targetPos.X, myPos.Y, targetPos.Z))
+			humanoid.WalkSpeed = math.min(ai.CurrentSpeed, movement.WalkSpeed)
+			humanoid:Move(side * 0.7)
+		end
+		if exactTargetPos then
+			botShoot(bot, target, exactTargetPos, now)
+		end
+	elseif ai.State == "Investigate" then
+		local destination = (target and not exactTargetPos and targetPos)
+			or (ai.Noise and ai.Noise.Pos)
+		if destination then
+			local distance = botMoveToward(bot, destination, dt, speedCap)
+			if distance < 14 then
+				-- Ricerca locale attorno all'ultima posizione nota.
+				if not ai.SearchPoints then
+					ai.SearchPoints = {}
+					for i = 1, 4 do
+						local angle = i * math.pi / 2 + math.random()
+						table.insert(ai.SearchPoints, destination
+							+ Vector3.new(math.cos(angle) * 28, 0,
+								math.sin(angle) * 28))
+					end
+					ai.SearchIndex = 1
+					ai.SearchUntil = now + BOT.SearchSeconds
+				end
+				local point = ai.SearchPoints[ai.SearchIndex]
+				if point then
+					if botMoveToward(bot, point, dt, movement.WalkSpeed) < 6 then
+						ai.SearchIndex = ai.SearchIndex + 1
+					end
+				end
+				if ai.SearchIndex > #ai.SearchPoints
+					or now > (ai.SearchUntil or 0) then
+					ai.SearchPoints = nil
+					ai.Noise = nil
+					ai.NextDecideAt = 0
+				end
+			end
+		else
+			ai.NextDecideAt = 0
+		end
+		if exactTargetPos then
+			botShoot(bot, target, exactTargetPos, now)
+		end
+	elseif ai.State == "Support" then
+		local leader = botLeader(bot)
+		local destination = leader and botFormationDestination(bot, leader)
+		if destination then
+			botMoveToward(bot, destination, dt, speedCap, exactTargetPos)
+		else
+			botStop(bot, dt)
+		end
+		botShareResources(bot, now)
+		if exactTargetPos then
+			botShoot(bot, target, exactTargetPos, now)
+		end
+	else -- Patrol / Follow: formazione, ruoli, obbiettivi, difensivo fermo.
+		if bot.Personality == "Defensive" then
+			if not ai.Anchor then
+				local leader = botLeader(bot)
+				ai.Anchor = (leader and squadMemberPosition(leader))
+					or squad.Teams[bot.Team].Spawn or myPos
+			end
+			if (ai.Anchor - myPos).Magnitude > 18 then
+				botMoveToward(bot, ai.Anchor, dt, speedCap)
+			else
+				botStop(bot, dt)
+			end
+		else
+			local leader = botLeader(bot)
+			local destination = leader and botFormationDestination(bot, leader)
+			if not destination then
+				local objective = botObjectives[ai.ObjectiveIndex]
+				if bot.Personality == "Explorer" then
+					objective = objective + Vector3.new(120, 0, -80)
+				end
+				if (objective - myPos).Magnitude < 45 then
+					ai.ObjectiveIndex = ai.ObjectiveIndex % #botObjectives + 1
+					objective = botObjectives[ai.ObjectiveIndex]
+				end
+				-- Il leader umano detta il ritmo: senza umani avanza il team.
+				if not leader or leader.Kind == "Bot" then
+					destination = objective
+				end
+			end
+			if destination then
+				botMoveToward(bot, destination, dt, speedCap)
+			else
+				botStop(bot, dt)
+			end
+		end
+		botShareResources(bot, now)
+		if exactTargetPos then
+			botShoot(bot, target, exactTargetPos, now)
+		end
+	end
+	if BOT.DebugState and math.random() < 0.002 then
+		print("[BOT]", bot.Name, ai.State, ai.Action,
+			"hp", math.floor(humanoid.Health),
+			"ammo", state and state.Ammo, "stamina", math.floor(bot.Stamina))
+	end
+end
+
+task.spawn(function()
+	local lastTick = os.clock()
+	while true do
+		task.wait(0.1)
+		local now = os.clock()
+		local dt = math.min(now - lastTick, 0.25)
+		lastTick = now
+		if squad.Phase == "Playing" then
+			for _, team in ipairs(squad.Teams) do
+				for _, bot in ipairs(team.Members) do
+					if bot.Kind == "Bot" and bot.State == "Alive" and bot.AI then
+						local ok, err = pcall(botTick, bot, now, dt)
+						if not ok then
+							warn("[BOT AI]", bot.Name, err)
+						end
+					end
+				end
+			end
+		end
+	end
+end)
+
+
 -- Match Duel ---------------------------------------------------------------
 local function endRound(winner)
 	if match.Phase ~= "Round" or match.RoundWinner then
@@ -1984,11 +4212,15 @@ task.spawn(function()
 	while true do
 		task.wait(1)
 		if match.Phase == "Waiting" then
-			local players = Players:GetPlayers()
-			if #players >= 2 then
-				-- Prototipo: duellano i primi due, gli altri guardano dalla lobby.
-				-- La coda / rotazione arrivera con le modalita a squadre.
-				runMatch({ players[1], players[2] })
+			local eligible = {}
+			for _, candidate in ipairs(Players:GetPlayers()) do
+				if not squadMembersByPlayer[candidate] then
+					table.insert(eligible, candidate)
+				end
+			end
+			if #eligible >= 2 then
+				-- Duellano i primi due fuori da Squad Jam.
+				runMatch({ eligible[1], eligible[2] })
 			end
 		end
 	end
@@ -2013,7 +4245,15 @@ local function onCharacterAdded(player, character)
 	end
 	giveWeapons(player)
 	task.defer(function()
-		if isParticipant(player) and match.Phase ~= "Waiting" and match.Phase ~= "Ended" then
+		local squadMember = squadMembersByPlayer[player]
+		if squadMember and squad.Phase == "Playing" then
+			if squadMember.State == "Eliminated" then
+				teleport(player, world.LobbySpawn)
+			else
+				local team = squad.Teams[squadMember.Team]
+				teleport(player, CFrame.new(team.Spawn + Vector3.new(0, 2, 0)))
+			end
+		elseif isParticipant(player) and match.Phase ~= "Waiting" and match.Phase ~= "Ended" then
 			-- Respawn tra un round e l'altro: torna al proprio spawn Duel,
 			-- congelato se il countdown e ancora in corso.
 			for index, participant in ipairs(match.Participants) do
@@ -2031,6 +4271,13 @@ local function onCharacterAdded(player, character)
 	end)
 
 	humanoid.Died:Connect(function()
+		local squadMember = squadMembersByPlayer[player]
+		if squadMember and squad.Phase == "Playing" then
+			-- Morte fuori dal sistema danni (caduta ecc.): eliminato,
+			-- nessun punto kill.
+			squadEliminate(squadMember, nil, false)
+			return
+		end
 		local root = character:FindFirstChild("HumanoidRootPart")
 		if root then
 			dropEquipment(player, root.Position)
@@ -2092,6 +4339,19 @@ Players.PlayerAdded:Connect(function(player)
 end)
 
 Players.PlayerRemoving:Connect(function(player)
+	local squadMember = squadMembersByPlayer[player]
+	if squadMember then
+		local team = squad.Teams[squadMember.Team]
+		for index, other in ipairs(team.Members) do
+			if other == squadMember then
+				table.remove(team.Members, index)
+				break
+			end
+		end
+		squadMembersByPlayer[player] = nil
+		reviveHeld[player] = nil
+		squadBroadcast()
+	end
 	if isParticipant(player) and match.Phase ~= "Waiting" then
 		match.ForfeitWinner = opponentOf(player)
 	end
@@ -2188,6 +4448,9 @@ SelectClassRemote.OnServerEvent:Connect(function(player, className, custom)
 	if match.Phase == "Round" and isParticipant(player) then
 		return -- niente cambio equipaggiamento a round in corso
 	end
+	if squad.Phase == "Playing" and squadMembersByPlayer[player] then
+		return -- niente cambio equipaggiamento in Squad Jam
+	end
 	if custom ~= nil then
 		local validated = validateCustomLoadout(custom)
 		if not validated then
@@ -2281,6 +4544,11 @@ ReloadRemote.OnServerEvent:Connect(function(player)
 end)
 
 UseItemRemote.OnServerEvent:Connect(function(player, itemName)
+	local squadUser = squadMembersByPlayer[player]
+	if squad.Phase == "Playing" and squadUser
+		and squadUser.State ~= "Alive" then
+		return
+	end
 	local data = playerData[player]
 	local character, humanoid = getCharacter(player)
 	if not data or not character or not humanoid or humanoid.Health <= 0 or data.UsingItem then
@@ -2318,6 +4586,11 @@ UseItemRemote.OnServerEvent:Connect(function(player, itemName)
 end)
 
 ShootRemote.OnServerEvent:Connect(function(player, targetPosition)
+	local squadShooter = squadMembersByPlayer[player]
+	if squad.Phase == "Playing" and squadShooter
+		and squadShooter.State ~= "Alive" then
+		return
+	end
 	local data = playerData[player]
 	local character, humanoid = getCharacter(player)
 	if not data or not character or not humanoid or humanoid.Health <= 0 or data.Frozen then
@@ -2363,6 +4636,9 @@ ShootRemote.OnServerEvent:Connect(function(player, targetPosition)
 	local muzzle = handle and (handle.Position + Vector3.new(0, 0.5, 0)) or origin
 	local class = Config.Classes[data.ClassName]
 	TracerRemote:FireAllClients(muzzle, endPosition, class.Color, weaponId, player.UserId)
+	if squad.Phase == "Playing" and squadShooter and squadEmitNoise then
+		squadEmitNoise(origin, weaponId, squadShooter)
+	end
 
 	if not result then
 		return
@@ -2375,6 +4651,36 @@ ShootRemote.OnServerEvent:Connect(function(player, targetPosition)
 	end
 
 	local victim = Players:GetPlayerFromCharacter(hitModel)
+	-- SQUAD JAM: fuoco amico attivo, BOT colpibili, punteggio squadra.
+	local shooterMember = squadMembersByPlayer[player]
+	if squad.Phase == "Playing" and shooterMember
+		and shooterMember.State == "Alive" then
+		local victimMember = victim and squadMembersByPlayer[victim]
+			or squadMembersByModel[hitModel]
+		if not victimMember or victimMember == shooterMember then
+			return
+		end
+		local distance = (result.Position - origin).Magnitude
+		local falloff = 1
+		if distance > weapon.FalloffStart then
+			local alpha = math.clamp(
+				(distance - weapon.FalloffStart)
+					/ (weapon.FalloffEnd - weapon.FalloffStart), 0, 1)
+			falloff = 1 - alpha * (1 - weapon.MinDamageFactor)
+		end
+		local damage = weapon.Damage * falloff
+		local isHeadshot = result.Instance.Name == "Head"
+		if isHeadshot then
+			damage = damage * weapon.HeadshotMultiplier
+		end
+		local wasAlive = victimMember.State == "Alive"
+		if squadApplyDamage(shooterMember, victimMember, damage) then
+			HitMarkerRemote:FireClient(player, math.floor(damage + 0.5),
+				isHeadshot, false,
+				wasAlive and victimMember.State ~= "Alive")
+		end
+		return
+	end
 	-- In Duel si puo colpire solo l'avversario; in lobby solo i bersagli.
 	if victim then
 		if match.Phase ~= "Round" or not isParticipant(player) or victim ~= opponentOf(player) then
@@ -2672,6 +4978,10 @@ local DodgeRemote = remotes:WaitForChild("Dodge")
 local HitMarkerRemote = remotes:WaitForChild("HitMarker")
 local TracerRemote = remotes:WaitForChild("Tracer")
 local BannerRemote = remotes:WaitForChild("Banner")
+local SquadJamStateRemote = remotes:WaitForChild("SquadJamState")
+local SquadJamSkipRemote = remotes:WaitForChild("SquadJamSkip")
+local SquadJamReviveRemote = remotes:WaitForChild("SquadJamRevive")
+local SquadJamToastRemote = remotes:WaitForChild("SquadJamToast")
 
 local CYAN = Color3.fromRGB(0, 229, 255)
 local MAGENTA = Color3.fromRGB(255, 45, 120)
@@ -3446,6 +5756,10 @@ UserInputService.InputBegan:Connect(function(input, gameProcessed)
 		UseItemRemote:FireServer("Food")
 	elseif input.KeyCode == Enum.KeyCode.Q then
 		dodge()
+	elseif input.KeyCode == Enum.KeyCode.E then
+		SquadJamReviveRemote:FireServer(true)
+	elseif input.KeyCode == Enum.KeyCode.Return then
+		SquadJamSkipRemote:FireServer()
 	end
 end)
 
@@ -3454,6 +5768,8 @@ UserInputService.InputEnded:Connect(function(input)
 		mouseHeld = false
 	elseif input.UserInputType == Enum.UserInputType.MouseButton2 then
 		setAim(false)
+	elseif input.KeyCode == Enum.KeyCode.E then
+		SquadJamReviveRemote:FireServer(false)
 	end
 end)
 
@@ -3977,6 +6293,152 @@ TracerRemote.OnClientEvent:Connect(function(origin, target, color, weaponId, sho
 	tracer.CanTouch = false
 	tracer.Parent = Workspace
 	Debris:AddItem(tracer, 0.09)
+end)
+
+-- SQUAD JAM HUD --------------------------------------------------------------
+local squadPanel = panel(gui, "SquadPanel", UDim2.fromOffset(320, 330),
+	UDim2.new(1, -336, 0, 16), 0.18)
+squadPanel.Visible = false
+local squadTitle = label(squadPanel, "SquadTitle", T("squad.title"),
+	UDim2.new(1, -20, 0, 28), UDim2.fromOffset(12, 6), 20,
+	Color3.fromRGB(255, 140, 40))
+local squadTimer = label(squadPanel, "SquadTimer", "",
+	UDim2.new(1, -20, 0, 24), UDim2.fromOffset(12, 34), 16, WHITE)
+local squadStandings = label(squadPanel, "SquadStandings", "",
+	UDim2.new(1, -20, 0, 132), UDim2.fromOffset(12, 62), 15, WHITE)
+squadStandings.TextYAlignment = Enum.TextYAlignment.Top
+local squadMembersLabel = label(squadPanel, "SquadMembers", "",
+	UDim2.new(1, -20, 0, 84), UDim2.fromOffset(12, 198), 13, GREY)
+squadMembersLabel.TextYAlignment = Enum.TextYAlignment.Top
+squadMembersLabel.TextWrapped = true
+local squadStatus = label(squadPanel, "SquadStatus", "",
+	UDim2.new(1, -20, 0, 40), UDim2.fromOffset(12, 284), 14, CYAN)
+squadStatus.TextWrapped = true
+squadStatus.TextYAlignment = Enum.TextYAlignment.Top
+local skipButton = Instance.new("TextButton")
+skipButton.Name = "SquadSkip"
+skipButton.Size = UDim2.fromOffset(150, 40)
+skipButton.Position = UDim2.new(0.5, -75, 0, 284)
+skipButton.BackgroundColor3 = Color3.fromRGB(255, 140, 40)
+skipButton.BorderSizePixel = 0
+skipButton.Font = Enum.Font.GothamBlack
+skipButton.TextSize = 17
+skipButton.TextColor3 = WHITE
+skipButton.Text = T("squad.skip")
+skipButton.Visible = false
+skipButton.Parent = squadPanel
+corner(skipButton, 10)
+skipButton.MouseButton1Click:Connect(function()
+	SquadJamSkipRemote:FireServer()
+end)
+-- Il pannello cresce solo quanto serve alle righe membro (nome + dettaglio
+-- BOT): stato e pulsante SKIP scorrono sotto l'elenco.
+local function layoutSquadPanel(memberLineCount)
+	local membersHeight = memberLineCount * 17 + 4
+	squadMembersLabel.Size = UDim2.new(1, -20, 0, membersHeight)
+	local statusY = 198 + membersHeight + 6
+	squadStatus.Position = UDim2.fromOffset(12, statusY)
+	skipButton.Position = UDim2.new(0.5, -75, 0, statusY)
+	squadPanel.Size = UDim2.fromOffset(320, statusY + 46)
+end
+local squadToastLabel = label(gui, "SquadToast", "",
+	UDim2.fromOffset(420, 34), UDim2.new(0.5, -210, 0.62, 0), 22,
+	Color3.fromRGB(255, 205, 80), Enum.TextXAlignment.Center)
+squadToastLabel.Font = Enum.Font.GothamBlack
+local squadToastToken = 0
+SquadJamToastRemote.OnClientEvent:Connect(function(key, params)
+	squadToastToken = squadToastToken + 1
+	local token = squadToastToken
+	squadToastLabel.Text = T(key, params)
+	task.spawn(function()
+		task.wait(1.6)
+		if squadToastToken == token then
+			squadToastLabel.Text = ""
+		end
+	end)
+end)
+
+local function formatClock(seconds)
+	return string.format("%d:%02d", math.floor(seconds / 60), seconds % 60)
+end
+
+SquadJamStateRemote.OnClientEvent:Connect(function(snapshot)
+	if typeof(snapshot) ~= "table" or snapshot.Phase == "Idle" then
+		squadPanel.Visible = false
+		return
+	end
+	local myTeam = player:GetAttribute("SquadTeam") or 0
+	squadPanel.Visible = true
+	if snapshot.Phase == "Queue" then
+		squadTimer.Text = T("squad.queue", {
+			seconds = snapshot.TimeLeft, players = snapshot.Queued or 0 })
+		skipButton.Visible = myTeam > 0
+		skipButton.Text = T("squad.skip_wait", {
+			done = snapshot.Skipped or 0, total = snapshot.Queued or 0 })
+	else
+		squadTimer.Text = formatClock(snapshot.TimeLeft or 0)
+		skipButton.Visible = false
+	end
+	local lines = {}
+	for teamIndex, team in ipairs(snapshot.Teams) do
+		local marker = teamIndex == myTeam and "> " or "  "
+		table.insert(lines, marker .. T("squad.team", { team = teamIndex })
+			.. "  -  " .. T("squad.points", { points = team.Points }))
+	end
+	squadStandings.Text = table.concat(lines, "\n")
+	squadStatus.Text = ""
+	if myTeam > 0 and snapshot.Teams[myTeam] then
+		local memberLines = {}
+		local memberVisualLines = 0
+		for _, member in ipairs(snapshot.Teams[myTeam].Members) do
+			local stateText = member.State == "Alive" and T("squad.alive")
+				or member.State == "Downed" and T("squad.downed")
+				or T("squad.eliminated")
+			table.insert(memberLines, member.Name .. "  [" .. stateText .. "]")
+			memberVisualLines = memberVisualLines + 1
+			-- Dettaglio compatto (BOT): classe/personalita/difficolta e
+			-- statistiche, se il server li fornisce.
+			local detail = {}
+			if type(member.Subtitle) == "string" and member.Subtitle ~= "" then
+				table.insert(detail, member.Subtitle)
+			end
+			if type(member.StatsText) == "string" and member.StatsText ~= "" then
+				table.insert(detail, member.StatsText)
+			end
+			if #detail > 0 then
+				local detailText = "  " .. table.concat(detail, " | ")
+				table.insert(memberLines, detailText)
+				-- Stima righe a capo (~48 caratteri per riga a questa larghezza).
+				memberVisualLines = memberVisualLines
+					+ math.max(1, math.ceil(#detailText / 48))
+			end
+			if member.PlayerUserId == player.UserId then
+				if member.State == "Downed" then
+					squadStatus.Text = T("squad.downed_you")
+				elseif member.State == "Eliminated"
+					and snapshot.Phase == "Playing" then
+					local points = snapshot.Teams[myTeam].Points
+					if points >= member.RespawnCost then
+						squadStatus.Text = T("squad.respawn_wait", {
+							seconds = Config.SquadJam.RespawnDelaySeconds,
+							cost = member.RespawnCost })
+					else
+						squadStatus.Text = T("squad.respawn_no_points",
+							{ cost = member.RespawnCost })
+					end
+				elseif snapshot.Phase == "Playing" then
+					squadStatus.Text = T("squad.respawn_cost",
+						{ cost = member.RespawnCost })
+						.. "\n" .. T("squad.revive_hint")
+				end
+			end
+		end
+		squadMembersLabel.Text = table.concat(memberLines, "\n")
+		layoutSquadPanel(memberVisualLines)
+	else
+		squadMembersLabel.Text = ""
+		layoutSquadPanel(0)
+	end
 end)
 ]]></string>
           </Properties>
