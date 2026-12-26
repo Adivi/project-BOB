@@ -1,0 +1,146 @@
+# PROJECT BOB — prototipo Duel v0.3
+
+Arena Duel 1v1, lobby con poligono di tiro e sistema classi completo:
+nessun bonus innato, identità data solo dall'equipaggiamento. Ogni classe
+ha arma primaria e secondaria, armatura con punti separati dalla salute,
+medikit (salute), food (energia) e peso totale in kg che determina la
+mobilità in modo continuo. Loadout personalizzabile entro 45 kg di
+capacità; alla morte tutto l'equipaggiamento cade a terra e può essere
+raccolto dagli altri giocatori (tasto E).
+
+Repository ufficiale: https://github.com/Adivi/project-BOB
+Versioning: ogni versione del prototipo viene committata qui
+(vedi `CHANGELOG.md`). La key art binaria `assets/concept-key-art.webp`
+non è ancora nel repository: verrà aggiunta con un normale push Git.
+
+## Come provarlo in Roblox Studio
+
+### Opzione A — Rojo (consigliata per sviluppare insieme)
+
+1. Installa il plugin **Rojo** in Roblox Studio e Rojo sul computer
+   (https://rojo.space).
+2. In questa cartella esegui: `rojo serve`
+3. In Roblox Studio apri il plugin Rojo e premi **Connect**.
+4. Premi **Play**. Per il Duel: scheda **Test → Players: 2 → Start**.
+
+### Opzione B — copia manuale (nessuna installazione)
+
+In una place vuota crea questa struttura e incolla il contenuto dei file:
+
+| File | Dove in Studio | Tipo |
+| --- | --- | --- |
+| `src/shared/Config.lua` | `ReplicatedStorage > BOBShared > Config` | ModuleScript |
+| `src/shared/Strings.lua` | `ReplicatedStorage > BOBShared > Strings` | ModuleScript |
+| `src/server/Main.server.lua` | `ServerScriptService > BOB > Main` | Script |
+| `src/server/Arena.lua` | `ServerScriptService > BOB > Arena` | ModuleScript |
+| `src/server/WeaponFactory.lua` | `ServerScriptService > BOB > WeaponFactory` | ModuleScript |
+| `src/client/Main.client.lua` | `StarterPlayer > StarterPlayerScripts > BOBClient > Main` | LocalScript |
+
+`BOBShared`, `BOB` e `BOBClient` sono semplici Folder.
+Arena, lobby, bersagli, remote e HUD vengono creati dal codice:
+non serve costruire nulla a mano nella place.
+
+## Controlli
+
+| Tasto | Azione |
+| --- | --- |
+| Click sinistro | Spara (automatico per fucili/SMG/LMG) |
+| 1 / 2 | Arma primaria / secondaria |
+| C | Editor loadout personalizzato |
+| E (vicino a un drop) | Raccogli equipaggiamento |
+| Tasto destro (tenuto) | Mira con ottica |
+| R | Ricarica |
+| Shift | Sprint (consuma stamina) |
+| Q | Schivata (consuma stamina, cooldown in base al peso) |
+| H | Medikit |
+| G | Cibo (ripristina stamina) |
+| Pulsanti a sinistra | Cambia classe (non a round in corso) |
+
+Ci sono anche pulsanti FUOCO / MIRA / SCHIVA / RICARICA per touch.
+
+## Classi e bilanciamento (v0.3)
+
+Tutti i numeri sono in `src/shared/Config.lua`. Senza equipaggiamento
+tutti i personaggi sono identici (100 salute, 100 energia): niente bonus
+di classe, la precisione dipende dall'arma e dalla situazione.
+
+| Classe | Primaria | Secondaria | Armatura | Peso | Velocità |
+| --- | --- | --- | --- | --- | --- |
+| PK | Assault Rifle | Pistol | Light (35) | 14.1 kg | 15.9 |
+| Tank | LMG | Pistol | Heavy (115) | 32.1 kg | 11.9 |
+| Sniper | Hécate II | Compact Pistol | Light (35) | 15.0 kg | 15.7 |
+| Scout | Compact SMG | Light Pistol | Ultralight (20) | 11.0 kg | 16.6 |
+| Support | Light Assault Rifle | Pistol | Medium (65) | 20.0 kg | 14.6 |
+
+- **Peso in kg per oggetto** (armi, armatura, medikit 1 kg, food 0.5 kg,
+  munizioni incluse): velocità, sprint, consumo/rigenerazione energia,
+  schivata e salto variano in modo continuo col carico. Sparare e
+  consumare oggetti alleggerisce davvero.
+- **Armatura separata**: assorbe una quota del danno (50–75% secondo il
+  tipo) e si deteriora; i medikit curano la salute ma non la riparano.
+- **Tre risorse distinte**: medikit = salute, food = energia, armor =
+  protezione.
+- **Personalizzazione (tasto C)**: cambia primaria, secondaria (anche
+  nessuna), armatura, medikit, food e munizioni di riserva entro 45 kg.
+  Esempio: Sniper con armatura media, senza pistola e con 2 medikit =
+  più resistente, meno mobile.
+- **Drop alla morte**: armi con munizioni, armatura coi punti rimasti,
+  medikit e cibo cadono a terra per 90 secondi; raccolta con E, con
+  scambio automatico dell'oggetto sostituito.
+- Esempio: un headshot Hécate II (130 danni) elimina uno Scout, ma un
+  Tank perde solo ~32 salute e resta con ~18 punti armatura.
+
+## Struttura del codice
+
+- `src/shared/Config.lua` — classi, arma, oggetti, formule peso, lingua UI.
+- `src/shared/Strings.lua` — **file di risorse testuali**: tutti i testi UI, inglese predefinito, italiano incluso.
+- `src/server/Main.server.lua` — match Duel, danni, munizioni, energia,
+  schivata, oggetti, drop/raccolta equipaggiamento, validazione loadout
+  personalizzati, bersagli. Tutto autoritativo.
+- `src/server/Arena.lua` — arena, lobby e poligono generati da codice.
+- `src/server/WeaponFactory.lua` — modelli originali di tutte le armi con Parts (Hécate II dettagliata).
+- `src/client/Main.client.lua` — HUD, ottica, input, fuoco automatico,
+  dispersione, editor loadout, traccianti, hitmarker.
+
+## Limiti noti del prototipo
+
+- Con più di 2 giocatori duellano i primi due; gli altri restano in lobby
+  (coda/rotazione in arrivo con le modalità a squadre).
+- Niente animazioni personalizzate, suoni o viewmodel in prima persona.
+- La personalizzazione è già attiva (tasto C), ma mancano accessori per
+  le armi e oggetti speciali (granate, visori): Fase 3 da completare.
+- Da verificare in Studio: orientamento dell'arma in mano e sensibilità
+  dell'ottica, poi si tarano i numeri in `Config.lua`.
+
+## Prossimi passi proposti
+
+1. Test in Studio (solo al poligono + Duel a 2) e taratura numeri.
+2. Accessori armi e oggetti speciali (granate, visori).
+3. Inventario a griglia / zaini con capacità diverse (Fase 3).
+4. Squad Jam 2v2 (Fase 5) riusando il sistema di match.
+
+## Lingua e file di risorse
+
+La UI è in **inglese** e nessun testo visibile è scritto nel codice:
+tutto passa da `src/shared/Strings.lua` con chiavi tipo `hud.health`,
+`banner.victory`, `class.tank.description`. Anche i banner del server
+viaggiano come chiavi, così ogni giocatore li vede nella propria lingua.
+
+- Cambiare lingua: `Config.Language` in `src/shared/Config.lua`
+  (`"en"` predefinita, `"it"`, oppure `"auto"` per seguire la lingua
+  del giocatore Roblox, con fallback inglese).
+- Aggiungere una lingua: copia la tabella `en` in `Strings.lua`,
+  rinominala col codice lingua (`es`, `pt`, `de`...) e traduci i valori.
+- Copia per traduttori: `localization/strings.csv`, rigenerabile con
+  `python3 tools/export_localization_csv.py`. È anche la base per una
+  futura LocalizationTable ufficiale di Roblox.
+- Perché non un file esterno letto a runtime? Un gioco Roblox pubblicato
+  non può leggere file dal computer del giocatore: le risorse devono
+  stare dentro la place (ModuleScript, sincronizzato da Rojo) oppure
+  essere scaricate da un URL con HttpService, sconsigliato per i testi UI.
+
+## Identità grafica
+
+Direzione approvata: **ciano / magenta** su fondo scuro, Tank pesante
+contro Scout leggero (`assets/concept-key-art.webp`). Logo, thumbnail e
+HUD seguono questa palette.

@@ -1,0 +1,112 @@
+# PROJECT BOB — Battle of Bullets
+
+Tactical shooter / battle royale / PvP competitivo per Roblox, ispirato a
+Gun Gale Online e alle Clan Battle. Identità originale: nomi, asset e
+ambientazioni di BOB vanno sviluppati come proprietà del progetto, usando
+l'ispirazione solo come riferimento di genere e atmosfera.
+
+## Filosofia
+
+Non vince necessariamente chi spara meglio, ma chi combina abilità
+individuale, equipaggiamento, strategia, gestione delle risorse, mobilità e
+collaborazione. **Ogni vantaggio comporta uno svantaggio.**
+
+## Equipaggiamento
+
+Quattro categorie: Weapon, Armor, Food, Medikit.
+
+Il peso totale influisce su velocità di movimento, accelerazione, resistenza
+in sprint e capacità di schivata:
+
+| Peso | Protezione | Velocità |
+| --- | --- | --- |
+| Leggero | Bassa | Alta |
+| Medio | Media | Media |
+| Pesante | Alta | Bassa |
+
+## Classi (configurazioni flessibili, non vincoli rigidi)
+
+Nessuna abilità soprannaturale, nessun bonus innato: senza
+equipaggiamento tutti i personaggi sono identici. L'identità deriva da
+equipaggiamento iniziale, peso trasportato, tipologia di armi, quantità
+di risorse e ruolo tattico. Le statistiche 1–10 descrivono l'efficacia
+della configurazione iniziale, non bonus del personaggio (lo Sniper non
+ha bonus di precisione: dipende da arma, accessori e abilità del giocatore).
+
+| Classe | Ruolo | Primaria | Secondaria | Armatura | Medikit | Att | Dif | Mob | Pre | Sup |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| PK | Assalto/ravvicinato | Assault Rifle | Pistol | Light | 1 | 9 | 5 | 8 | 6 | 2 |
+| Tank | Resistenza/controllo | LMG | Pistol | Heavy | 2 | 7 | 10 | 3 | 5 | 4 |
+| Sniper | Lunga distanza | Hécate II | Compact Pistol | Light | 1 | 9 | 3 | 5 | 10 | 3 |
+| Scout | Ricognizione/mobilità | Compact SMG | Light Pistol | Ultralight | 1 | 5 | 2 | 10 | 6 | 7 |
+| Support | Assistenza squadra | Light Assault Rifle | Pistol | Medium | 3 | 5 | 6 | 5 | 5 | 10 |
+
+Valore per modalità (ruolo previsto): PK ottimo ovunque; Tank buono in
+Solo/Duel, ottimo in Squad/Clan; Sniper ottimo ovunque tranne Duel
+situazionale; Scout ottimo ovunque, buono in Duel; Support situazionale
+in Solo, limitato in Duel, essenziale in Squad/Clan. In Solo le risorse
+extra del Support diventano vantaggio personale.
+
+### Peso per oggetto e classi personalizzate
+
+Ogni oggetto pesa (pistola 2 kg, SMG 3, fucile d'assalto 4, precisione 7,
+mitragliatrice 9, armatura leggera 3 / media 7 / pesante 12, medikit 1,
+razione 0.5, munizioni incluse). La mobilità cala in modo continuo col
+carico: 0–10 kg massima, 10–20 elevata, 20–30 media, 30–40 ridotta,
+oltre 40 molto ridotta. Capacità inventario 45 kg.
+
+Il giocatore sceglie una classe preimpostata oppure personalizza
+l'equipaggiamento (es. Sniper con armatura media, senza pistola, secondo
+medikit, meno munizioni: più resistente, meno mobile). La classe è il
+punto di partenza, non impone lo stile di gioco.
+
+### Risorse e drop
+
+- Salute e armatura separate: l'armatura assorbe parte dei danni e si
+  deteriora; i medikit recuperano salute, non riparano l'armatura.
+- Food = energia per sprint e movimenti impegnativi; medikit = salute;
+  armor = protezione. Tre risorse, tre funzioni.
+- Inventario limitato: più munizioni o medikit = più peso, meno mobilità.
+- Alla morte, drop di tutto l'equipaggiamento, raccoglibile dagli altri.
+
+## Modalità previste
+
+1. **BOB Tournament** — torneo competitivo, un solo vincitore
+2. **Duel Arena** — 1 contro 1 (prima modalità del prototipo)
+3. **Squad Jam** — squadre da 2–4 giocatori
+4. **Clan Battle** — competizione tra clan
+5. **Boss Raid** — cooperativa contro boss
+6. **Sniper Challenge** — solo fucili di precisione
+7. **Death Gun Event** — un giocatore con abilità speciali da individuare
+
+## Armi
+
+Combattimento basato su precisione, posizionamento, gestione munizioni e
+differenze tra categorie. Prima arma: **Hécate II**, modello originale
+stilizzato ispirato al fucile reale.
+
+## Piano di sviluppo
+
+| Fase | Obiettivo | Stato |
+| --- | --- | --- |
+| 1 | Personaggio, movimento, telecamera | Prototipo v0.1 |
+| 2 | Sistema armi e combattimento | Prototipo v0.1 |
+| 3 | Inventario, armature e peso | Classi/peso/drop v0.3, accessori da fare |
+| 4 | Arena PvP e modalità Duel | Prototipo v0.1 |
+| 5 | Tornei, squadre, altre modalità | Da fare |
+
+Prima versione giocabile: piccola arena, due giocatori, un'arma, salute e
+danni, equipaggiamento con peso, vittoria e sconfitta.
+
+## Identità visiva e lingua
+
+- Palette approvata: ciano/magenta su fondo scuro; key art con Tank
+  pesante contro Scout leggero (`assets/concept-key-art.webp`).
+- UI in inglese, testi in file di risorse separato
+  (`src/shared/Strings.lua`, italiano già incluso, altre lingue
+  aggiungibili senza toccare il codice).
+
+## Ancora da progettare
+
+Mira e balistica avanzata, munizioni dettagliate, dimensioni mappe, numero
+partecipanti ai tornei, economia e progressione, sistema clan, interfaccia grafica definitiva (palette e lingua decise), monetizzazione.

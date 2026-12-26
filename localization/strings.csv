@@ -1,0 +1,73 @@
+Key,Source,en,it
+hud.health,HEALTH,HEALTH,SALUTE
+hud.stamina,STAMINA,STAMINA,STAMINA
+hud.weight,Weight,Weight,Peso
+hud.armor,Armor,Armor,Armatura
+hud.medikit,Medikit,Medikit,Medikit
+hud.food,Food,Food,Cibo
+hud.reloading,RELOADING...,RELOADING...,RICARICA...
+hud.you,YOU,YOU,TU
+hud.controls,Click: shoot  |  Right click: aim  |  1/2: weapon  |  R: reload  |  Shift: sprint  |  Q: dodge  |  H: medikit  |  G: food  |  C: loadout,Click: shoot  |  Right click: aim  |  1/2: weapon  |  R: reload  |  Shift: sprint  |  Q: dodge  |  H: medikit  |  G: food  |  C: loadout,Click: spara  |  Tasto destro: mira  |  1/2: arma  |  R: ricarica  |  Shift: sprint  |  Q: schivata  |  H: medikit  |  G: cibo  |  C: equipaggiamento
+hud.fire,FIRE,FIRE,FUOCO
+hud.aim,AIM,AIM,MIRA
+hud.dodge,DODGE,DODGE,SCHIVA
+hud.reload,RELOAD,RELOAD,RICARICA
+hud.empty_mag,EMPTY MAG - R,EMPTY MAG - R,CARICATORE VUOTO - R
+hud.eliminated,ELIMINATED  +{damage},ELIMINATED  +{damage},ELIMINATO  +{damage}
+hud.headshot,HEADSHOT  {damage},HEADSHOT  {damage},HEADSHOT  {damage}
+weight.medium,Medium,Medium,Media
+class.player_killer.description,"Assault and close combat. Fast, deadly, lightly protected.","Assault and close combat. Fast, deadly, lightly protected.","Assalto e combattimento ravvicinato. Veloce, letale, poco protetto."
+class.tank.description,"Resistance and territory control. Heavy gear, slow movement.","Resistance and territory control. Heavy gear, slow movement.","Resistenza e controllo del territorio. Equipaggiamento pesante, lento."
+class.sniper.description,"Long-range elimination. Precision from the rifle, not from innate bonuses.","Long-range elimination. Precision from the rifle, not from innate bonuses.","Eliminazione a lunga distanza. La precisione viene dal fucile, non da bonus innati."
+class.scout.description,"Recon and mobility. Fastest setup, minimal protection.","Recon and mobility. Fastest setup, minimal protection.","Ricognizione e mobilita. Configurazione piu veloce, protezione minima."
+class.support.description,Squad assistance and survival. More healing and shared resources.,Squad assistance and survival. More healing and shared resources.,Assistenza e sopravvivenza della squadra. Piu cure e risorse condivisibili.
+weapon.hecate.tooltip,Precision rifle - hold right click to aim,Precision rifle - hold right click to aim,Fucile di precisione - tasto destro per mirare
+target.name,Practice Target,Practice Target,Bersaglio
+banner.duel,DUEL,DUEL,DUEL
+banner.versus,{a}  vs  {b},{a}  vs  {b},{a}  vs  {b}
+banner.get_ready,Get ready...,Get ready...,Preparati...
+banner.go,GO!,GO!,VIA!
+banner.first_to,First to {rounds} rounds wins the Duel,First to {rounds} rounds wins the Duel,Primo a {rounds} round vince il Duel
+banner.round_to,ROUND TO {name},ROUND TO {name},ROUND A {name}
+banner.score,{a} - {b},{a} - {b},{a} - {b}
+banner.draw,DRAW,DRAW,PAREGGIO
+banner.no_points,No points awarded,No points awarded,Nessun punto assegnato
+banner.victory,{name} WINS,{name} WINS,VITTORIA DI {name}
+banner.returning_lobby,Returning to lobby...,Returning to lobby...,Torno in lobby...
+banner.title,PROJECT BOB,PROJECT BOB,PROJECT BOB
+banner.waiting,Waiting for 2 players for the Duel - train at the range meanwhile,Waiting for 2 players for the Duel - train at the range meanwhile,In attesa di 2 giocatori per il Duel - intanto allenati al poligono
+banner.welcome,Pick a class and train at the range: the Duel starts with 2 players,Pick a class and train at the range: the Duel starts with 2 players,"Scegli una classe, allenati al poligono: il Duel parte con 2 giocatori"
+hud.armor_points,ARMOR,ARMOR,ARMATURA
+hud.primary,PRIMARY,PRIMARY,PRIMARIA
+hud.secondary,SECONDARY,SECONDARY,SECONDARIA
+hud.customize,CUSTOMIZE LOADOUT [C],CUSTOMIZE LOADOUT [C],PERSONALIZZA [C]
+hud.apply,APPLY,APPLY,APPLICA
+hud.close,CLOSE,CLOSE,CHIUDI
+hud.none,None,None,Nessuna
+hud.capacity,Capacity,Capacity,Capacita
+hud.loadout,LOADOUT,LOADOUT,EQUIPAGGIAMENTO
+hud.stats,ATK {attack}  DEF {defense}  MOB {mobility}  ACC {accuracy}  SUP {support},ATK {attack}  DEF {defense}  MOB {mobility}  ACC {accuracy}  SUP {support},ATT {attack}  DIF {defense}  MOB {mobility}  PRE {accuracy}  SUP {support}
+hud.preset_note,"Preset stats describe the starting gear, not innate bonuses.","Preset stats describe the starting gear, not innate bonuses.","Le statistiche descrivono l'equipaggiamento iniziale, non bonus innati."
+hud.over_capacity,OVER CAPACITY,OVER CAPACITY,OLTRE LA CAPACITA
+hud.reserve_ammo,Primary reserve ammo,Primary reserve ammo,Munizioni riserva primaria
+loot.pickup,Pick up,Pick up,Raccogli
+loot.medikit,Medikit x{count},Medikit x{count},Medikit x{count}
+loot.food,Food x{count},Food x{count},Cibo x{count}
+weight.maximum,Maximum,Maximum,Massima
+weight.high,High,High,Elevata
+weight.reduced,Reduced,Reduced,Ridotta
+weight.very_reduced,Very reduced,Very reduced,Molto ridotta
+armor.none,No armor,No armor,Nessuna armatura
+armor.ultralight,Ultralight armor,Ultralight armor,Armatura ultraleggera
+armor.light,Light armor,Light armor,Armatura leggera
+armor.medium,Medium armor,Medium armor,Armatura media
+armor.heavy,Heavy armor,Heavy armor,Armatura pesante
+weapon.assault_rifle.name,Assault Rifle,Assault Rifle,Fucile d'assalto
+weapon.light_assault_rifle.name,Light Assault Rifle,Light Assault Rifle,Fucile d'assalto leggero
+weapon.smg.name,Compact SMG,Compact SMG,SMG compatta
+weapon.lmg.name,Light Machine Gun,Light Machine Gun,Mitragliatrice leggera
+weapon.hecate.name,Hecate II,Hecate II,Hecate II
+weapon.pistol.name,Pistol,Pistol,Pistola
+weapon.compact_pistol.name,Compact Pistol,Compact Pistol,Pistola compatta
+weapon.light_pistol.name,Light Pistol,Light Pistol,Pistola leggera
+weapon.tooltip,Hold right click to aim - 1/2 to switch weapon,Hold right click to aim - 1/2 to switch weapon,Tasto destro per mirare - 1/2 per cambiare arma

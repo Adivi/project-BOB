@@ -1,0 +1,829 @@
+-- PROJECT BOB - client: HUD, mira, input e feedback visivo.
+-- Nessuna decisione di gameplay qui: il server resta autoritativo.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
+local Debris = game:GetService("Debris")
+
+local player = Players.LocalPlayer
+local shared = ReplicatedStorage:WaitForChild("BOBShared")
+local Config = require(shared:WaitForChild("Config"))
+local Strings = require(shared:WaitForChild("Strings"))
+
+-- Lingua UI dal file di risorse: inglese predefinito, "auto" segue il giocatore.
+if Config.Language == "auto" then
+	local locale = string.lower(player.LocaleId or "en")
+	Strings.Language = Strings.Languages[string.sub(locale, 1, 2)] and string.sub(locale, 1, 2) or "en"
+else
+	Strings.Language = Config.Language
+end
+local T = Strings.T
+local equipSlot -- assegnata nella sezione input
+local remotes = ReplicatedStorage:WaitForChild("BOBRemotes")
+
+local ShootRemote = remotes:WaitForChild("Shoot")
+local ReloadRemote = remotes:WaitForChild("Reload")
+local UseItemRemote = remotes:WaitForChild("UseItem")
+local SelectClassRemote = remotes:WaitForChild("SelectClass")
+local SprintRemote = remotes:WaitForChild("Sprint")
+local AimRemote = remotes:WaitForChild("Aim")
+local DodgeRemote = remotes:WaitForChild("Dodge")
+local HitMarkerRemote = remotes:WaitForChild("HitMarker")
+local TracerRemote = remotes:WaitForChild("Tracer")
+local BannerRemote = remotes:WaitForChild("Banner")
+
+local CYAN = Color3.fromRGB(0, 229, 255)
+local MAGENTA = Color3.fromRGB(255, 45, 120)
+local DARK = Color3.fromRGB(16, 20, 34)
+local WHITE = Color3.fromRGB(240, 246, 255)
+local GREY = Color3.fromRGB(165, 178, 205)
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "BOBGui"
+gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true
+gui.Parent = player:WaitForChild("PlayerGui")
+
+local function corner(instance, radius)
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0, radius or 8)
+	c.Parent = instance
+	return c
+end
+
+local function label(parent, name, text, size, position, textSize, color, align)
+	local l = Instance.new("TextLabel")
+	l.Name = name
+	l.Text = text
+	l.Size = size
+	l.Position = position
+	l.BackgroundTransparency = 1
+	l.Font = Enum.Font.GothamBold
+	l.TextSize = textSize
+	l.TextColor3 = color or WHITE
+	l.TextXAlignment = align or Enum.TextXAlignment.Left
+	l.TextStrokeTransparency = 0.55
+	l.Parent = parent
+	return l
+end
+
+local function panel(parent, name, size, position, transparency)
+	local f = Instance.new("Frame")
+	f.Name = name
+	f.Size = size
+	f.Position = position
+	f.BackgroundColor3 = DARK
+	f.BackgroundTransparency = transparency or 0.25
+	f.BorderSizePixel = 0
+	f.Parent = parent
+	corner(f, 10)
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = CYAN
+	stroke.Transparency = 0.55
+	stroke.Thickness = 1
+	stroke.Parent = f
+	return f
+end
+
+-- Pannello classe / equipaggiamento (alto a sinistra)
+local classPanel = panel(gui, "ClassPanel", UDim2.fromOffset(308, 148), UDim2.fromOffset(16, 16))
+local classTitle = label(classPanel, "ClassTitle", "SNIPER", UDim2.new(1, -20, 0, 30),
+	UDim2.fromOffset(12, 6), 22, WHITE)
+local classStats = label(classPanel, "ClassStats", "", UDim2.new(1, -20, 0, 104),
+	UDim2.fromOffset(12, 38), 13.5, GREY)
+classStats.TextYAlignment = Enum.TextYAlignment.Top
+
+-- Selettore classi (sinistra, sotto il pannello)
+local classButtons = {}
+for index, className in ipairs(Config.ClassOrder) do
+	local class = Config.Classes[className]
+	local button = Instance.new("TextButton")
+	button.Name = className .. "Button"
+	button.Size = UDim2.fromOffset(308, 34)
+	button.Position = UDim2.fromOffset(16, 172 + (index - 1) * 40)
+	button.BackgroundColor3 = DARK
+	button.BackgroundTransparency = 0.3
+	button.BorderSizePixel = 0
+	button.Font = Enum.Font.GothamBold
+	button.TextSize = 15
+	button.TextColor3 = WHITE
+	button.Text = class.Icon .. "  " .. class.DisplayName .. "   |   " .. string.format("%.1f kg", Config.GetLoadoutWeightKg(class.Loadout))
+	button.AutoButtonColor = true
+	button.Parent = gui
+	corner(button, 8)
+	local stroke = Instance.new("UIStroke")
+	stroke.Name = "Stroke"
+	stroke.Color = class.Color
+	stroke.Transparency = 0.25
+	stroke.Thickness = 2
+	stroke.Parent = button
+	button.MouseButton1Click:Connect(function()
+		SelectClassRemote:FireServer(className)
+		equipSlot("Primary")
+	end)
+	classButtons[className] = button
+end
+
+-- Punteggio (alto al centro)
+local scoreLabel = label(gui, "Score", "", UDim2.fromOffset(520, 40),
+	UDim2.new(0.5, -260, 0, 14), 24, WHITE, Enum.TextXAlignment.Center)
+
+-- Banner centrale
+local bannerTitle = label(gui, "BannerTitle", "", UDim2.fromOffset(900, 70),
+	UDim2.new(0.5, -450, 0.22, 0), 52, WHITE, Enum.TextXAlignment.Center)
+bannerTitle.Font = Enum.Font.GothamBlack
+local bannerSub = label(gui, "BannerSub", "", UDim2.fromOffset(900, 34),
+	UDim2.new(0.5, -450, 0.22, 72), 20, CYAN, Enum.TextXAlignment.Center)
+
+-- Salute e stamina (basso a sinistra)
+local vitals = panel(gui, "Vitals", UDim2.fromOffset(320, 118), UDim2.new(0, 16, 1, -134))
+label(vitals, "HealthText", T("hud.health"), UDim2.fromOffset(90, 20), UDim2.fromOffset(12, 8), 13, GREY)
+local healthBack = Instance.new("Frame")
+healthBack.Size = UDim2.new(1, -24, 0, 16)
+healthBack.Position = UDim2.fromOffset(12, 28)
+healthBack.BackgroundColor3 = Color3.fromRGB(45, 52, 75)
+healthBack.BorderSizePixel = 0
+healthBack.Parent = vitals
+corner(healthBack, 5)
+local healthFill = Instance.new("Frame")
+healthFill.Size = UDim2.fromScale(1, 1)
+healthFill.BackgroundColor3 = Color3.fromRGB(70, 230, 140)
+healthFill.BorderSizePixel = 0
+healthFill.Parent = healthBack
+corner(healthFill, 5)
+local healthValue = label(vitals, "HealthValue", "100", UDim2.fromOffset(70, 20),
+	UDim2.new(1, -82, 0, 6), 16, WHITE, Enum.TextXAlignment.Right)
+
+label(vitals, "ArmorText", T("hud.armor_points"), UDim2.fromOffset(90, 18), UDim2.fromOffset(12, 50), 12, GREY)
+local armorBack = Instance.new("Frame")
+armorBack.Size = UDim2.new(1, -24, 0, 12)
+armorBack.Position = UDim2.fromOffset(12, 68)
+armorBack.BackgroundColor3 = Color3.fromRGB(45, 52, 75)
+armorBack.BorderSizePixel = 0
+armorBack.Parent = vitals
+corner(armorBack, 5)
+local armorFill = Instance.new("Frame")
+armorFill.Size = UDim2.fromScale(1, 1)
+armorFill.BackgroundColor3 = Color3.fromRGB(80, 160, 255)
+armorFill.BorderSizePixel = 0
+armorFill.Parent = armorBack
+corner(armorFill, 5)
+local armorValue = label(vitals, "ArmorValue", "0", UDim2.fromOffset(90, 18),
+	UDim2.new(1, -102, 0, 50), 13, WHITE, Enum.TextXAlignment.Right)
+label(vitals, "StaminaText", T("hud.stamina"), UDim2.fromOffset(90, 18), UDim2.fromOffset(12, 86), 12, GREY)
+local staminaBack = Instance.new("Frame")
+staminaBack.Size = UDim2.new(1, -24, 0, 10)
+staminaBack.Position = UDim2.fromOffset(12, 104)
+staminaBack.BackgroundColor3 = Color3.fromRGB(45, 52, 75)
+staminaBack.BorderSizePixel = 0
+staminaBack.Parent = vitals
+corner(staminaBack, 5)
+local staminaFill = Instance.new("Frame")
+staminaFill.Size = UDim2.fromScale(1, 1)
+staminaFill.BackgroundColor3 = CYAN
+staminaFill.BorderSizePixel = 0
+staminaFill.Parent = staminaBack
+corner(staminaFill, 5)
+
+-- Munizioni e oggetti (basso a destra)
+local ammoPanel = panel(gui, "AmmoPanel", UDim2.fromOffset(300, 128), UDim2.new(1, -316, 1, -144))
+local weaponNameLabel = label(ammoPanel, "WeaponName", "", UDim2.new(1, -20, 0, 24),
+	UDim2.fromOffset(12, 6), 16, MAGENTA, Enum.TextXAlignment.Right)
+local ammoLabel = label(ammoPanel, "Ammo", "5 / 25", UDim2.new(1, -20, 0, 44),
+	UDim2.fromOffset(12, 28), 38, WHITE, Enum.TextXAlignment.Right)
+local slotsLabel = label(ammoPanel, "Slots", "", UDim2.new(1, -20, 0, 22),
+	UDim2.fromOffset(12, 74), 13, GREY, Enum.TextXAlignment.Right)
+local itemsLabel = label(ammoPanel, "Items", "", UDim2.new(1, -20, 0, 22),
+	UDim2.fromOffset(12, 98), 14, GREY, Enum.TextXAlignment.Right)
+
+label(gui, "Controls", T("hud.controls"),
+	UDim2.fromOffset(980, 24), UDim2.new(0.5, -490, 1, -30), 14, GREY, Enum.TextXAlignment.Center)
+
+-- Mirino
+local crosshair = Instance.new("Frame")
+crosshair.Name = "Crosshair"
+crosshair.Size = UDim2.fromOffset(4, 4)
+crosshair.Position = UDim2.new(0.5, -2, 0.5, -2)
+crosshair.BackgroundColor3 = CYAN
+crosshair.BorderSizePixel = 0
+crosshair.Parent = gui
+corner(crosshair, 2)
+for _, data in ipairs({
+	{ UDim2.fromOffset(16, 2), UDim2.new(0.5, -26, 0.5, -1) },
+	{ UDim2.fromOffset(16, 2), UDim2.new(0.5, 10, 0.5, -1) },
+	{ UDim2.fromOffset(2, 16), UDim2.new(0.5, -1, 0.5, -26) },
+	{ UDim2.fromOffset(2, 16), UDim2.new(0.5, -1, 0.5, 10) },
+}) do
+	local line = Instance.new("Frame")
+	line.Size = data[1]
+	line.Position = data[2]
+	line.BackgroundColor3 = WHITE
+	line.BackgroundTransparency = 0.15
+	line.BorderSizePixel = 0
+	line.Parent = gui
+end
+
+local hitLabel = label(gui, "HitMarker", "", UDim2.fromOffset(220, 36),
+	UDim2.new(0.5, -110, 0.5, 34), 24, MAGENTA, Enum.TextXAlignment.Center)
+hitLabel.Font = Enum.Font.GothamBlack
+
+-- Ottica da cecchino
+local scope = Instance.new("Frame")
+scope.Name = "Scope"
+scope.Size = UDim2.fromScale(1, 1)
+scope.BackgroundColor3 = Color3.fromRGB(3, 5, 10)
+scope.BackgroundTransparency = 0.45
+scope.Visible = false
+scope.Parent = gui
+local scopeCircle = Instance.new("Frame")
+scopeCircle.Size = UDim2.fromOffset(520, 520)
+scopeCircle.Position = UDim2.new(0.5, -260, 0.5, -260)
+scopeCircle.BackgroundTransparency = 1
+scopeCircle.BorderSizePixel = 0
+scopeCircle.Parent = scope
+corner(scopeCircle, 260)
+local scopeStroke = Instance.new("UIStroke")
+scopeStroke.Color = Color3.fromRGB(5, 8, 16)
+scopeStroke.Thickness = 90
+scopeStroke.Parent = scopeCircle
+for _, data in ipairs({
+	{ UDim2.fromOffset(520, 2), UDim2.new(0.5, -260, 0.5, -1) },
+	{ UDim2.fromOffset(2, 520), UDim2.new(0.5, -1, 0.5, -260) },
+}) do
+	local line = Instance.new("Frame")
+	line.Size = data[1]
+	line.Position = data[2]
+	line.BackgroundColor3 = Color3.fromRGB(5, 8, 16)
+	line.BorderSizePixel = 0
+	line.Parent = scope
+end
+
+-- Pulsanti touch (utili anche da mouse per provare)
+local aiming = false
+local function touchButton(text, offsetX, offsetY, callback)
+	local button = Instance.new("TextButton")
+	button.Size = UDim2.fromOffset(76, 52)
+	button.Position = UDim2.new(1, offsetX, 1, offsetY)
+	button.BackgroundColor3 = DARK
+	button.BackgroundTransparency = 0.35
+	button.BorderSizePixel = 0
+	button.Font = Enum.Font.GothamBlack
+	button.TextSize = 15
+	button.TextColor3 = WHITE
+	button.Text = text
+	button.Parent = gui
+	corner(button, 12)
+	button.MouseButton1Click:Connect(callback)
+	return button
+end
+
+-- Logica di input -----------------------------------------------------------
+local function getHumanoid()
+	local character = player.Character
+	return character and character:FindFirstChildOfClass("Humanoid") or nil
+end
+
+local refreshHud -- assegnata piu sotto, usata da equip/cambio arma
+local toggleCustomPanel = function() end
+
+local function equippedWeapon()
+	local character = player.Character
+	if not character then
+		return nil, nil
+	end
+	for _, child in ipairs(character:GetChildren()) do
+		if child:IsA("Tool") and child:GetAttribute("WeaponId") then
+			local weaponId = child:GetAttribute("WeaponId")
+			return weaponId, Config.Weapons[weaponId]
+		end
+	end
+	return nil, nil
+end
+
+equipSlot = function(slot)
+	task.spawn(function()
+		for _ = 1, 30 do
+			local character = player.Character
+			local humanoid = getHumanoid()
+			if character and humanoid and humanoid.Health > 0 then
+				for _, child in ipairs(character:GetChildren()) do
+					if child:IsA("Tool") and child:GetAttribute("Slot") == slot then
+						if refreshHud then
+							refreshHud()
+						end
+						return
+					end
+				end
+				for _, child in ipairs(player.Backpack:GetChildren()) do
+					if child:IsA("Tool") and child:GetAttribute("Slot") == slot then
+						humanoid:EquipTool(child)
+						task.wait(0.15)
+						if refreshHud then
+							refreshHud()
+						end
+						return
+					end
+				end
+			end
+			task.wait(0.2)
+		end
+	end)
+end
+
+local function shoot()
+	local character = player.Character
+	local humanoid = getHumanoid()
+	if not character or not humanoid or humanoid.Health <= 0 then
+		return
+	end
+	local _, weapon = equippedWeapon()
+	if not weapon then
+		equipSlot("Primary")
+		return
+	end
+	local camera = Workspace.CurrentCamera
+	if not camera then
+		return
+	end
+	local viewport = camera.ViewportSize
+	local ray = camera:ViewportPointToRay(viewport.X / 2, viewport.Y / 2)
+	-- Dispersione dell'arma: mirare la riduce, muoversi la aumenta.
+	-- La precisione viene dall'arma e dalla situazione, non dalla classe.
+	local spread = aiming and weapon.SpreadAim or weapon.SpreadHip
+	if humanoid.MoveDirection.Magnitude > 0.1 and not aiming then
+		spread = spread * 1.4
+	end
+	local direction = ray.Direction
+	if spread > 0 then
+		local pitch = math.rad((math.random() * 2 - 1) * spread)
+		local yaw = math.rad((math.random() * 2 - 1) * spread)
+		direction = (CFrame.lookAt(Vector3.zero, direction)
+			* CFrame.Angles(pitch, yaw, 0)).LookVector
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { character }
+	params.IgnoreWater = true
+	local result = Workspace:Raycast(ray.Origin, direction * weapon.Range, params)
+	local target = result and result.Position or (ray.Origin + direction * weapon.Range)
+	ShootRemote:FireServer(target)
+end
+
+local mouseHeld = false
+local function startFiring()
+	mouseHeld = true
+	shoot()
+	task.spawn(function()
+		while mouseHeld do
+			local _, weapon = equippedWeapon()
+			if not weapon or not weapon.Automatic then
+				break
+			end
+			task.wait(weapon.FireCooldown)
+			if mouseHeld then
+				shoot()
+			end
+		end
+	end)
+end
+
+local function setAim(value)
+	aiming = value
+	local _, weapon = equippedWeapon()
+	scope.Visible = value and weapon ~= nil and weapon.Scope == true
+	AimRemote:FireServer(value)
+	local camera = Workspace.CurrentCamera
+	if camera then
+		camera.FieldOfView = value and (weapon and weapon.AimFov or 52) or 70
+	end
+	UserInputService.MouseDeltaSensitivity = value and (weapon and weapon.Scope and 0.35 or 0.6) or 1
+end
+
+local function dodge()
+	local humanoid = getHumanoid()
+	if not humanoid then
+		return
+	end
+	local direction = humanoid.MoveDirection
+	if direction.Magnitude < 0.1 and Workspace.CurrentCamera then
+		direction = Workspace.CurrentCamera.CFrame.LookVector
+	end
+	DodgeRemote:FireServer(direction)
+end
+
+touchButton(T("hud.fire"), -92, -220, shoot)
+touchButton(T("hud.aim"), -176, -220, function()
+	setAim(not aiming)
+end)
+touchButton(T("hud.dodge"), -92, -284, dodge)
+touchButton(T("hud.reload"), -176, -284, function()
+	ReloadRemote:FireServer()
+end)
+
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+	if gameProcessed then
+		return
+	end
+	if input.UserInputType == Enum.UserInputType.MouseButton1 then
+		startFiring()
+	elseif input.UserInputType == Enum.UserInputType.MouseButton2 then
+		setAim(true)
+	elseif input.KeyCode == Enum.KeyCode.One then
+		equipSlot("Primary")
+	elseif input.KeyCode == Enum.KeyCode.Two then
+		equipSlot("Secondary")
+	elseif input.KeyCode == Enum.KeyCode.C then
+		toggleCustomPanel()
+	elseif input.KeyCode == Enum.KeyCode.R then
+		ReloadRemote:FireServer()
+	elseif input.KeyCode == Enum.KeyCode.H then
+		UseItemRemote:FireServer("Medikit")
+	elseif input.KeyCode == Enum.KeyCode.G then
+		UseItemRemote:FireServer("Food")
+	elseif input.KeyCode == Enum.KeyCode.Q then
+		dodge()
+	elseif input.KeyCode == Enum.KeyCode.LeftShift or input.KeyCode == Enum.KeyCode.RightShift then
+		SprintRemote:FireServer(true)
+	end
+end)
+
+UserInputService.InputEnded:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 then
+		mouseHeld = false
+	elseif input.UserInputType == Enum.UserInputType.MouseButton2 then
+		setAim(false)
+	elseif input.KeyCode == Enum.KeyCode.LeftShift or input.KeyCode == Enum.KeyCode.RightShift then
+		SprintRemote:FireServer(false)
+	end
+end)
+
+-- Aggiornamento HUD ----------------------------------------------------------
+refreshHud = function()
+	local className = player:GetAttribute("ClassName") or Config.DefaultClass
+	local class = Config.Classes[className]
+	local function weaponName(weaponId)
+		local weapon = weaponId and Config.Weapons[weaponId]
+		return weapon and T(weapon.NameKey) or T("hud.none")
+	end
+	if class then
+		classTitle.Text = string.upper(class.DisplayName)
+			.. (player:GetAttribute("IsCustom") and " *" or "")
+		classTitle.TextColor3 = class.Color
+		local armorTier = player:GetAttribute("ArmorTier") or "None"
+		classStats.Text = T("hud.stats", {
+				attack = class.Stats.Attack, defense = class.Stats.Defense,
+				mobility = class.Stats.Mobility, accuracy = class.Stats.Accuracy,
+				support = class.Stats.Support,
+			}) .. "\n"
+			.. T("hud.weight") .. " " .. string.format("%.1f kg", player:GetAttribute("WeightKg") or 0)
+			.. " / " .. tostring(player:GetAttribute("CapacityKg") or Config.InventoryCapacityKg) .. " kg"
+			.. " (" .. T(player:GetAttribute("WeightTier") or "weight.medium") .. ")\n"
+			.. "[1] " .. weaponName(player:GetAttribute("PrimaryWeaponId"))
+			.. "  |  [2] " .. weaponName(player:GetAttribute("SecondaryWeaponId")) .. "\n"
+			.. T(Config.ArmorTiers[armorTier].NameKey) .. "\n"
+			.. T(class.DescriptionKey)
+	end
+	for name, button in pairs(classButtons) do
+		button.BackgroundTransparency = name == className and 0.05 or 0.3
+	end
+
+	local stamina = player:GetAttribute("Stamina") or 0
+	local maxStamina = math.max(1, player:GetAttribute("MaxStamina") or 1)
+	staminaFill.Size = UDim2.fromScale(math.clamp(stamina / maxStamina, 0, 1), 1)
+
+	local armorPoints = player:GetAttribute("ArmorPoints") or 0
+	local maxArmor = math.max(1, player:GetAttribute("MaxArmorPoints") or 0)
+	armorFill.Size = UDim2.fromScale(math.clamp(armorPoints / maxArmor, 0, 1), 1)
+	armorValue.Text = tostring(armorPoints) .. " / " .. tostring(player:GetAttribute("MaxArmorPoints") or 0)
+
+	local equippedId = equippedWeapon()
+	local slotPrefix = "Primary"
+	if equippedId and equippedId == player:GetAttribute("SecondaryWeaponId") then
+		slotPrefix = "Secondary"
+	end
+	local currentId = player:GetAttribute(slotPrefix .. "WeaponId")
+	weaponNameLabel.Text = string.upper(weaponName(currentId))
+	local ammo = player:GetAttribute(slotPrefix .. "Ammo") or 0
+	local reserve = player:GetAttribute(slotPrefix .. "Reserve") or 0
+	if player:GetAttribute(slotPrefix .. "Reloading") then
+		ammoLabel.Text = T("hud.reloading")
+		ammoLabel.TextColor3 = CYAN
+	else
+		ammoLabel.Text = tostring(ammo) .. " / " .. tostring(reserve)
+		ammoLabel.TextColor3 = ammo == 0 and MAGENTA or WHITE
+	end
+	slotsLabel.Text = "[1] " .. tostring(player:GetAttribute("PrimaryAmmo") or 0)
+		.. "+" .. tostring(player:GetAttribute("PrimaryReserve") or 0)
+		.. "   [2] " .. tostring(player:GetAttribute("SecondaryAmmo") or 0)
+		.. "+" .. tostring(player:GetAttribute("SecondaryReserve") or 0)
+	itemsLabel.Text = T("hud.medikit") .. " [H]: " .. tostring(player:GetAttribute("Medikits") or 0)
+		.. "   " .. T("hud.food") .. " [G]: " .. tostring(player:GetAttribute("Food") or 0)
+
+	local opponentName = player:GetAttribute("OpponentName") or "-"
+	if opponentName ~= "-" then
+		scoreLabel.Text = T("hud.you") .. " " .. tostring(player:GetAttribute("Score") or 0)
+			.. "  -  " .. tostring(player:GetAttribute("OpponentScore") or 0)
+			.. " " .. string.upper(opponentName)
+	else
+		scoreLabel.Text = ""
+	end
+end
+
+for _, attribute in ipairs({
+	"ClassName", "IsCustom", "WeightKg", "CapacityKg", "WeightTier",
+	"ArmorTier", "ArmorPoints", "MaxArmorPoints", "Stamina", "MaxStamina",
+	"PrimaryWeaponId", "PrimaryAmmo", "PrimaryReserve", "PrimaryReloading",
+	"SecondaryWeaponId", "SecondaryAmmo", "SecondaryReserve", "SecondaryReloading",
+	"Medikits", "Food", "Score", "OpponentScore", "OpponentName",
+}) do
+	player:GetAttributeChangedSignal(attribute):Connect(refreshHud)
+end
+player:GetAttributeChangedSignal("ClassName"):Connect(function() equipSlot("Primary") end)
+
+local function bindCharacter(character)
+	local humanoid = character:WaitForChild("Humanoid")
+	local function refreshHealth()
+		local ratio = math.clamp(humanoid.Health / math.max(1, humanoid.MaxHealth), 0, 1)
+		healthFill.Size = UDim2.fromScale(ratio, 1)
+		healthFill.BackgroundColor3 = ratio > 0.35
+			and Color3.fromRGB(70, 230, 140) or Color3.fromRGB(255, 70, 85)
+		healthValue.Text = tostring(math.ceil(humanoid.Health))
+	end
+	humanoid.HealthChanged:Connect(refreshHealth)
+	character.ChildAdded:Connect(function(child)
+		if child:IsA("Tool") and refreshHud then
+			task.defer(refreshHud)
+		end
+	end)
+	refreshHealth()
+	equipSlot("Primary")
+end
+
+if player.Character then
+	bindCharacter(player.Character)
+end
+player.CharacterAdded:Connect(bindCharacter)
+refreshHud()
+
+-- Editor loadout personalizzato ----------------------------------------------
+-- La classe e il punto di partenza: qui cambi armi, armatura e risorse
+-- rispettando la capacita di inventario. Il server valida tutto.
+local customPanel = panel(gui, "CustomPanel", UDim2.fromOffset(368, 500),
+	UDim2.new(0.5, -184, 0.5, -250), 0.08)
+customPanel.Visible = false
+customPanel.ZIndex = 5
+label(customPanel, "CustomTitle", T("hud.loadout"), UDim2.new(1, -24, 0, 34),
+	UDim2.fromOffset(14, 10), 24, WHITE)
+local customNote = label(customPanel, "CustomNote", T("hud.preset_note"),
+	UDim2.new(1, -24, 0, 36), UDim2.fromOffset(14, 44), 12.5, GREY)
+customNote.TextWrapped = true
+customNote.TextYAlignment = Enum.TextYAlignment.Top
+
+local custom = {}
+local customRows = {}
+local function customRow(key, labelText, y)
+	label(customPanel, key .. "Label", labelText, UDim2.fromOffset(150, 30),
+		UDim2.fromOffset(14, y), 14, GREY)
+	local button = Instance.new("TextButton")
+	button.Name = key .. "Button"
+	button.Size = UDim2.fromOffset(188, 34)
+	button.Position = UDim2.fromOffset(166, y - 2)
+	button.BackgroundColor3 = Color3.fromRGB(30, 38, 60)
+	button.BorderSizePixel = 0
+	button.Font = Enum.Font.GothamBold
+	button.TextSize = 14
+	button.TextColor3 = WHITE
+	button.AutoButtonColor = true
+	button.ZIndex = 6
+	button.Parent = customPanel
+	corner(button, 8)
+	customRows[key] = button
+	return button
+end
+
+local primaryRow = customRow("Primary", T("hud.primary"), 92)
+local secondaryRow = customRow("Secondary", T("hud.secondary"), 138)
+local armorRow = customRow("Armor", T("hud.armor"), 184)
+local medikitRow = customRow("Medikits", T("hud.medikit"), 230)
+local foodRow = customRow("Food", T("hud.food"), 276)
+local reserveRow = customRow("Reserve", T("hud.reserve_ammo"), 322)
+local customWeightLabel = label(customPanel, "CustomWeight", "",
+	UDim2.new(1, -24, 0, 30), UDim2.fromOffset(14, 368), 17, CYAN,
+	Enum.TextXAlignment.Center)
+
+local function nextInList(list, current)
+	for index, entry in ipairs(list) do
+		if entry == current then
+			return list[(index % #list) + 1]
+		end
+	end
+	return list[1]
+end
+
+local function refreshCustom()
+	local function weaponName(weaponId)
+		local weapon = weaponId and weaponId ~= "" and Config.Weapons[weaponId]
+		return weapon and T(weapon.NameKey) or T("hud.none")
+	end
+	primaryRow.Text = weaponName(custom.Primary)
+	secondaryRow.Text = weaponName(custom.Secondary)
+	armorRow.Text = T(Config.ArmorTiers[custom.ArmorTier].NameKey)
+	medikitRow.Text = tostring(custom.Medikits)
+	foodRow.Text = tostring(custom.Food)
+	reserveRow.Text = tostring(custom.PrimaryReserve)
+	local weight = Config.GetLoadoutWeightKg({
+		Primary = custom.Primary,
+		Secondary = custom.Secondary ~= "" and custom.Secondary or nil,
+		ArmorTier = custom.ArmorTier,
+		Medikits = custom.Medikits,
+		Food = custom.Food,
+		PrimaryReserve = custom.PrimaryReserve,
+		SecondaryReserve = custom.SecondaryReserve,
+	})
+	local over = weight > Config.InventoryCapacityKg
+	customWeightLabel.Text = T("hud.weight") .. " " .. string.format("%.1f kg", weight)
+		.. " / " .. T("hud.capacity") .. " " .. Config.InventoryCapacityKg .. " kg"
+		.. (over and ("  -  " .. T("hud.over_capacity")) or "")
+	customWeightLabel.TextColor3 = over and MAGENTA or CYAN
+	return weight
+end
+
+primaryRow.MouseButton1Click:Connect(function()
+	custom.Primary = nextInList(Config.PrimaryOrder, custom.Primary)
+	custom.PrimaryReserve = Config.Weapons[custom.Primary].DefaultReserve
+	refreshCustom()
+end)
+secondaryRow.MouseButton1Click:Connect(function()
+	local options = { "" }
+	for _, weaponId in ipairs(Config.SecondaryOrder) do
+		table.insert(options, weaponId)
+	end
+	custom.Secondary = nextInList(options, custom.Secondary)
+	custom.SecondaryReserve = custom.Secondary ~= ""
+		and Config.Weapons[custom.Secondary].DefaultReserve or 0
+	refreshCustom()
+end)
+armorRow.MouseButton1Click:Connect(function()
+	custom.ArmorTier = nextInList(Config.ArmorOrder, custom.ArmorTier)
+	refreshCustom()
+end)
+medikitRow.MouseButton1Click:Connect(function()
+	custom.Medikits = (custom.Medikits + 1) % (Config.Items.Medikit.MaxCount + 1)
+	refreshCustom()
+end)
+foodRow.MouseButton1Click:Connect(function()
+	custom.Food = (custom.Food + 1) % (Config.Items.Food.MaxCount + 1)
+	refreshCustom()
+end)
+reserveRow.MouseButton1Click:Connect(function()
+	local maxReserve = Config.Weapons[custom.Primary].MaxReserve
+	local steps = { 0, 25, 50, 90, 120, 180, 240, 360, 450 }
+	local nextValue = 0
+	for _, step in ipairs(steps) do
+		if step > custom.PrimaryReserve and step <= maxReserve then
+			nextValue = step
+			break
+		end
+	end
+	custom.PrimaryReserve = nextValue
+	refreshCustom()
+end)
+
+local applyButton = Instance.new("TextButton")
+applyButton.Size = UDim2.fromOffset(164, 42)
+applyButton.Position = UDim2.fromOffset(14, 412)
+applyButton.BackgroundColor3 = Color3.fromRGB(0, 140, 170)
+applyButton.BorderSizePixel = 0
+applyButton.Font = Enum.Font.GothamBlack
+applyButton.TextSize = 17
+applyButton.TextColor3 = WHITE
+applyButton.Text = T("hud.apply")
+applyButton.ZIndex = 6
+applyButton.Parent = customPanel
+corner(applyButton, 10)
+applyButton.MouseButton1Click:Connect(function()
+	if refreshCustom() > Config.InventoryCapacityKg then
+		return
+	end
+	local className = player:GetAttribute("ClassName") or Config.DefaultClass
+	SelectClassRemote:FireServer(className, custom)
+	customPanel.Visible = false
+	equipSlot("Primary")
+end)
+
+local closeButton = Instance.new("TextButton")
+closeButton.Size = UDim2.fromOffset(164, 42)
+closeButton.Position = UDim2.fromOffset(190, 412)
+closeButton.BackgroundColor3 = Color3.fromRGB(52, 63, 92)
+closeButton.BorderSizePixel = 0
+closeButton.Font = Enum.Font.GothamBold
+closeButton.TextSize = 16
+closeButton.TextColor3 = WHITE
+closeButton.Text = T("hud.close")
+closeButton.ZIndex = 6
+closeButton.Parent = customPanel
+corner(closeButton, 10)
+closeButton.MouseButton1Click:Connect(function()
+	customPanel.Visible = false
+end)
+
+toggleCustomPanel = function()
+	if customPanel.Visible then
+		customPanel.Visible = false
+		return
+	end
+	custom = {
+		Primary = player:GetAttribute("PrimaryWeaponId"),
+		Secondary = player:GetAttribute("SecondaryWeaponId") or "",
+		ArmorTier = player:GetAttribute("ArmorTier") or "Light",
+		Medikits = player:GetAttribute("Medikits") or 0,
+		Food = player:GetAttribute("Food") or 0,
+		PrimaryReserve = player:GetAttribute("PrimaryReserve") or 0,
+		SecondaryReserve = player:GetAttribute("SecondaryReserve") or 0,
+	}
+	if not custom.Primary or custom.Primary == "" then
+		local class = Config.Classes[player:GetAttribute("ClassName") or Config.DefaultClass]
+		custom.Primary = class.Loadout.Primary
+		custom.PrimaryReserve = class.Loadout.PrimaryReserve
+	end
+	refreshCustom()
+	customPanel.Visible = true
+end
+
+local customizeButton = Instance.new("TextButton")
+customizeButton.Name = "CustomizeButton"
+customizeButton.Size = UDim2.fromOffset(308, 38)
+customizeButton.Position = UDim2.fromOffset(16, 376)
+customizeButton.BackgroundColor3 = Color3.fromRGB(90, 20, 70)
+customizeButton.BackgroundTransparency = 0.15
+customizeButton.BorderSizePixel = 0
+customizeButton.Font = Enum.Font.GothamBlack
+customizeButton.TextSize = 15
+customizeButton.TextColor3 = WHITE
+customizeButton.Text = T("hud.customize")
+customizeButton.AutoButtonColor = true
+customizeButton.Parent = gui
+corner(customizeButton, 8)
+customizeButton.MouseButton1Click:Connect(toggleCustomPanel)
+
+-- Feedback dal server ---------------------------------------------------------
+local bannerToken = 0
+BannerRemote.OnClientEvent:Connect(function(titleKey, subtitleKey, params)
+	local title = T(titleKey, params)
+	local subtitle = T(subtitleKey, params)
+	bannerToken = bannerToken + 1
+	local token = bannerToken
+	bannerTitle.Text = title or ""
+	bannerSub.Text = subtitle or ""
+	task.spawn(function()
+		task.wait(3.2)
+		if bannerToken == token then
+			bannerTitle.Text = ""
+			bannerSub.Text = ""
+		end
+	end)
+end)
+
+HitMarkerRemote.OnClientEvent:Connect(function(damage, isHeadshot, empty, killed)
+	if empty then
+		hitLabel.Text = T("hud.empty_mag")
+		hitLabel.TextColor3 = CYAN
+	elseif killed then
+		hitLabel.Text = T("hud.eliminated", { damage = damage })
+		hitLabel.TextColor3 = MAGENTA
+	elseif isHeadshot then
+		hitLabel.Text = T("hud.headshot", { damage = damage })
+		hitLabel.TextColor3 = MAGENTA
+	else
+		hitLabel.Text = tostring(damage)
+		hitLabel.TextColor3 = WHITE
+	end
+	task.spawn(function()
+		task.wait(0.7)
+		hitLabel.Text = ""
+	end)
+end)
+
+TracerRemote.OnClientEvent:Connect(function(origin, target, color)
+	if typeof(origin) ~= "Vector3" or typeof(target) ~= "Vector3" then
+		return
+	end
+	local distance = (target - origin).Magnitude
+	if distance < 1 then
+		return
+	end
+	local tracer = Instance.new("Part")
+	tracer.Name = "Tracer"
+	tracer.Size = Vector3.new(0.09, 0.09, distance)
+	tracer.CFrame = CFrame.lookAt((origin + target) / 2, target)
+	tracer.Color = color or CYAN
+	tracer.Material = Enum.Material.Neon
+	tracer.Anchored = true
+	tracer.CanCollide = false
+	tracer.CanQuery = false
+	tracer.CanTouch = false
+	tracer.Parent = Workspace
+	Debris:AddItem(tracer, 0.09)
+end)
