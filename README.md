@@ -129,6 +129,17 @@ In partita i drop a terra hanno già modelli 3D coerenti con le icone:
 valigetta medikit con croce verde, pacco razione, piastra armatura e
 sagoma dell'arma con il suo colore accento.
 
+## File di progetto .rbxl
+
+`PROJECT-BOB-v0.6.rbxl` (consegnato con la v0.6) si apre direttamente in
+Roblox Studio: contiene gia script server/client e moduli condivisi nelle
+posizioni giuste; la mappa Ashfall District viene costruita dagli script
+all'avvio. Per rigenerarlo dai sorgenti con Rojo:
+
+```bash
+rojo build default.project.json -o PROJECT-BOB.rbxl
+```
+
 ## Struttura del codice
 
 - `src/shared/Config.lua` — classi, arma, oggetti, formule peso, lingua UI.
