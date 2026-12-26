@@ -108,6 +108,15 @@ function Config.WeightTier(weightKg)
 	end
 end
 
+-- Icone grafiche (assets/icons/*.png, generate da tools/generate_icons.py).
+-- Per usarle nell'HUD: caricale in Roblox Studio (Asset Manager > Images),
+-- poi incolla qui gli ID come "rbxassetid://123456789". Vuoto = nascosta.
+Config.Icons = {
+	AssaultRifle = "", LightAssaultRifle = "", SMG = "", LMG = "",
+	HecateII = "", Pistol = "", CompactPistol = "", LightPistol = "",
+	Medikit = "", Food = "", Armor = "",
+}
+
 -- Armature: punti separati dalla salute. Assorbono una quota del danno
 -- e si deteriorano; i medikit NON le riparano.
 Config.ArmorTiers = {

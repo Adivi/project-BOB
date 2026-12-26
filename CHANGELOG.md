@@ -1,5 +1,14 @@
 # Changelog — PROJECT BOB
 
+## v0.5 — Asset grafici armi e medikit
+- Icone originali PNG trasparenti per le 8 armi (accento neon per modello),
+  medikit, razione food e armatura, con contact sheet di anteprima.
+  Generatore riproducibile: `tools/generate_icons.py`.
+- Slot icona nell'HUD (arma equipaggiata + medikit): si attivano incollando
+  gli ID Roblox in `Config.Icons` dopo l'upload in Asset Manager.
+- Drop a terra con modelli 3D: valigetta medikit con croce verde, pacco
+  razione, piastra armatura, sagoma arma con accento (niente più cubi neon).
+
 ## v0.4 — Movimento a inerzia, niente Sprint
 - Rimossi tasto Shift e remote Sprint: accelerazione automatica da 8 stud/s.
 - Velocità massima e tempo di accelerazione dal solo peso totale, ancore sui

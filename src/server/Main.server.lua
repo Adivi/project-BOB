@@ -417,23 +417,90 @@ local function pickupLoot(player, part)
 	updateSpeed(player)
 end
 
+-- Modelli 3D dei drop: stessa identita visiva delle icone HUD.
+local function addLootPart(parent, size, offset, color, material)
+	local p = Instance.new("Part")
+	p.Size = size
+	p.CFrame = parent.CFrame * offset
+	p.Color = color
+	p.Material = material or Enum.Material.SmoothPlastic
+	p.Anchored = true
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CanTouch = false
+	p.TopSurface = Enum.SurfaceType.Smooth
+	p.BottomSurface = Enum.SurfaceType.Smooth
+	p.Parent = parent
+	return p
+end
+
+local function decorateLoot(part, item)
+	local white = Color3.fromRGB(238, 244, 252)
+	local dark = Color3.fromRGB(30, 35, 50)
+	if item.Kind == "Medikit" then
+		-- Valigetta bianca, coperchio ciano, croce verde, maniglia.
+		addLootPart(part, Vector3.new(1.6, 1.05, 1.15), CFrame.new(0, -0.1, 0), white)
+		addLootPart(part, Vector3.new(1.62, 0.28, 1.17), CFrame.new(0, 0.42, 0),
+			Color3.fromRGB(0, 229, 255))
+		for _, side in ipairs({ -0.6, 0.6 }) do
+			addLootPart(part, Vector3.new(0.22, 0.62, 0.06),
+				CFrame.new(0, -0.18, side), Color3.fromRGB(70, 230, 140),
+				Enum.Material.Neon)
+			addLootPart(part, Vector3.new(0.62, 0.22, 0.06),
+				CFrame.new(0, -0.18, side), Color3.fromRGB(70, 230, 140),
+				Enum.Material.Neon)
+		end
+		addLootPart(part, Vector3.new(0.12, 0.34, 0.12), CFrame.new(-0.4, 0.72, 0), dark)
+		addLootPart(part, Vector3.new(0.12, 0.34, 0.12), CFrame.new(0.4, 0.72, 0), dark)
+		addLootPart(part, Vector3.new(0.92, 0.12, 0.12), CFrame.new(0, 0.9, 0), dark)
+	elseif item.Kind == "Food" then
+		-- Razione: pacco scuro con fascia ambra e simbolo energia.
+		addLootPart(part, Vector3.new(1.25, 1.35, 0.8), CFrame.new(0, -0.05, 0),
+			Color3.fromRGB(52, 60, 80))
+		addLootPart(part, Vector3.new(1.27, 0.3, 0.82), CFrame.new(0, 0.52, 0),
+			Color3.fromRGB(255, 205, 80))
+		addLootPart(part, Vector3.new(0.3, 0.62, 0.06), CFrame.new(0, -0.12, 0.42),
+			Color3.fromRGB(255, 205, 80), Enum.Material.Neon)
+	elseif item.Kind == "Armor" then
+		-- Piastra toracica blu con spallacci.
+		addLootPart(part, Vector3.new(1.35, 1.5, 0.55), CFrame.new(0, 0, 0),
+			Color3.fromRGB(38, 48, 72), Enum.Material.Metal)
+		addLootPart(part, Vector3.new(0.95, 0.95, 0.16), CFrame.new(0, 0.08, 0.34),
+			Color3.fromRGB(80, 160, 255), Enum.Material.Metal)
+		addLootPart(part, Vector3.new(0.55, 0.3, 0.7), CFrame.new(-0.85, 0.72, 0), dark,
+			Enum.Material.Metal)
+		addLootPart(part, Vector3.new(0.55, 0.3, 0.7), CFrame.new(0.85, 0.72, 0), dark,
+			Enum.Material.Metal)
+		addLootPart(part, Vector3.new(1.1, 0.16, 0.06), CFrame.new(0, -0.55, 0.34),
+			Color3.fromRGB(0, 229, 255), Enum.Material.Neon)
+	elseif item.Kind == "Weapon" then
+		-- Sagoma generica dell'arma con l'accento del suo modello.
+		local weapon = Config.Weapons[item.WeaponId]
+		local accent = weapon and weapon.Model.Accent or Color3.fromRGB(255, 45, 120)
+		addLootPart(part, Vector3.new(2.7, 0.42, 0.34), CFrame.new(0, 0.12, 0), dark,
+			Enum.Material.Metal)
+		addLootPart(part, Vector3.new(0.9, 0.2, 0.2), CFrame.new(1.7, 0.18, 0),
+			Color3.fromRGB(140, 152, 178), Enum.Material.Metal)
+		addLootPart(part, Vector3.new(0.34, 0.72, 0.3),
+			CFrame.new(-0.55, -0.42, 0) * CFrame.Angles(0, 0, math.rad(14)), dark)
+		addLootPart(part, Vector3.new(0.36, 0.66, 0.3),
+			CFrame.new(0.28, -0.4, 0) * CFrame.Angles(0, 0, math.rad(-12)), dark)
+		addLootPart(part, Vector3.new(1.15, 0.14, 0.37), CFrame.new(-0.35, 0.14, 0),
+			accent, Enum.Material.Neon)
+	end
+end
+
 createLootItem = function(item, position)
-	local colors = {
-		Weapon = Color3.fromRGB(255, 45, 120),
-		Armor = Color3.fromRGB(80, 160, 255),
-		Medikit = Color3.fromRGB(70, 230, 140),
-		Food = Color3.fromRGB(255, 205, 80),
-	}
 	local part = Instance.new("Part")
 	part.Name = "Loot_" .. item.Kind
 	part.Size = item.Kind == "Weapon" and Vector3.new(2.6, 0.7, 1.1) or Vector3.new(1.4, 1.4, 1.4)
 	part.CFrame = CFrame.new(position.X, math.max(1, position.Y), position.Z)
 		* CFrame.Angles(0, math.rad(math.random(0, 359)), 0)
-	part.Color = colors[item.Kind]
-	part.Material = Enum.Material.Neon
+	part.Transparency = 1 -- ancora invisibile: il modello e decorateLoot
 	part.Anchored = true
 	part.CanCollide = false
 	part.Parent = lootFolder
+	decorateLoot(part, item)
 
 	local billboard = Instance.new("BillboardGui")
 	billboard.Size = UDim2.fromOffset(220, 34)

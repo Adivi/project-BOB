@@ -1,4 +1,4 @@
-# PROJECT BOB — prototipo Duel v0.4
+# PROJECT BOB — prototipo Duel v0.5
 
 Arena Duel 1v1, lobby con poligono di tiro e sistema classi completo:
 nessun bonus innato, identità data solo dall'equipaggiamento. Ogni classe
@@ -103,6 +103,24 @@ cambiando equipaggiamento cambiano le prestazioni, mai per bonus di classe.
   scambio automatico dell'oggetto sostituito.
 - Esempio: un headshot Hécate II (130 danni) elimina uno Scout, ma un
   Tank perde solo ~32 salute e resta con ~18 punti armatura.
+
+## Asset grafici
+
+In `assets/icons/` ci sono le icone originali (PNG con fondo trasparente,
+1024×512 le armi, 512×512 gli oggetti): le 8 armi con l'accento neon del
+loro modello, medikit (valigetta bianca, croce verde), razione food e
+armatura. Anteprima completa in `assets/icons/contact-sheet.png`.
+Si rigenerano con `python3 tools/generate_icons.py`.
+
+Per vederle nell'HUD vanno caricate in Roblox: in Studio apri
+**Asset Manager → Images → Bulk Import** e seleziona i PNG, poi copia
+l'ID di ciascuna immagine in `Config.Icons` (`src/shared/Config.lua`)
+come `"rbxassetid://123456789"`. Finché l'ID è vuoto l'icona resta
+nascosta e l'HUD mostra solo i testi.
+
+In partita i drop a terra hanno già modelli 3D coerenti con le icone:
+valigetta medikit con croce verde, pacco razione, piastra armatura e
+sagoma dell'arma con il suo colore accento.
 
 ## Struttura del codice
 

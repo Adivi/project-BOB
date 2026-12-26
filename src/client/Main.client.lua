@@ -196,6 +196,22 @@ local weaponNameLabel = label(ammoPanel, "WeaponName", "", UDim2.new(1, -20, 0, 
 	UDim2.fromOffset(12, 6), 16, MAGENTA, Enum.TextXAlignment.Right)
 local ammoLabel = label(ammoPanel, "Ammo", "5 / 25", UDim2.new(1, -20, 0, 44),
 	UDim2.fromOffset(12, 28), 38, WHITE, Enum.TextXAlignment.Right)
+local weaponIcon = Instance.new("ImageLabel")
+weaponIcon.Name = "WeaponIcon"
+weaponIcon.Size = UDim2.fromOffset(118, 54)
+weaponIcon.Position = UDim2.fromOffset(8, 2)
+weaponIcon.BackgroundTransparency = 1
+weaponIcon.ScaleType = Enum.ScaleType.Fit
+weaponIcon.Visible = false
+weaponIcon.Parent = ammoPanel
+local medikitIcon = Instance.new("ImageLabel")
+medikitIcon.Name = "MedikitIcon"
+medikitIcon.Size = UDim2.fromOffset(26, 26)
+medikitIcon.Position = UDim2.fromOffset(8, 96)
+medikitIcon.BackgroundTransparency = 1
+medikitIcon.ScaleType = Enum.ScaleType.Fit
+medikitIcon.Visible = false
+medikitIcon.Parent = ammoPanel
 local slotsLabel = label(ammoPanel, "Slots", "", UDim2.new(1, -20, 0, 22),
 	UDim2.fromOffset(12, 74), 13, GREY, Enum.TextXAlignment.Right)
 local itemsLabel = label(ammoPanel, "Items", "", UDim2.new(1, -20, 0, 22),
@@ -644,6 +660,11 @@ refreshHud = function()
 		.. "+" .. tostring(player:GetAttribute("PrimaryReserve") or 0)
 		.. "   [2] " .. tostring(player:GetAttribute("SecondaryAmmo") or 0)
 		.. "+" .. tostring(player:GetAttribute("SecondaryReserve") or 0)
+	local iconId = equippedId and Config.Icons[equippedId] or ""
+	weaponIcon.Image = iconId
+	weaponIcon.Visible = iconId ~= ""
+	medikitIcon.Image = Config.Icons.Medikit
+	medikitIcon.Visible = Config.Icons.Medikit ~= ""
 	itemsLabel.Text = T("hud.medikit") .. " [H]: " .. tostring(player:GetAttribute("Medikits") or 0)
 		.. "   " .. T("hud.food") .. " [G]: " .. tostring(player:GetAttribute("Food") or 0)
 
