@@ -15,8 +15,8 @@ collaborazione. **Ogni vantaggio comporta uno svantaggio.**
 
 Quattro categorie: Weapon, Armor, Food, Medikit.
 
-Il peso totale influisce su velocità di movimento, accelerazione, resistenza
-in sprint e capacità di schivata:
+Il peso totale influisce su velocità massima, accelerazione, inerzia e
+capacità di schivata:
 
 | Peso | Protezione | Velocità |
 | --- | --- | --- |
@@ -64,10 +64,34 @@ punto di partenza, non impone lo stile di gioco.
 
 - Salute e armatura separate: l'armatura assorbe parte dei danni e si
   deteriora; i medikit recuperano salute, non riparano l'armatura.
-- Food = energia per sprint e movimenti impegnativi; medikit = salute;
+- Food = energia per velocità e movimenti impegnativi; medikit = salute;
   armor = protezione. Tre risorse, tre funzioni.
 - Inventario limitato: più munizioni o medikit = più peso, meno mobilità.
 - Alla morte, drop di tutto l'equipaggiamento, raccoglibile dagli altri.
+
+## Movimento a inerzia (niente tasto Sprint)
+
+Il personaggio parte camminando (8 stud/s) e accelera automaticamente
+finché continua a muoversi, senza tasti aggiuntivi. Velocità massima e
+tempo di accelerazione dipendono solo dal peso totale (valori dei preset:
+Scout 26 stud/s in 1.5 s, PK 23 in 2 s, Sniper 20 in 2.5 s, Support 19 in
+3 s, Tank 14 in 4 s; interpolati in modo continuo al variare del carico).
+Accelerazione e velocità massima non sono proporzionali: il Tank accelera
+piano ma conserva più inerzia.
+
+- Cambio leggero di direzione (W → W+A): perdita minima (~10%).
+- Curva stretta (90°): rallentamento moderato (~25%).
+- Inversione (180°): forte decelerazione, fino a circa metà velocità,
+  prima di riaccelerare in direzione opposta.
+- Rilascio del comando: decelerazione progressiva, senza scivolata
+  eccessiva; l'inerzia cresce col peso.
+- Mira di precisione: velocità massima limitata (10 stud/s), accelerazione
+  ridotta, stabilità dell'arma maggiore; la dispersione cresce con la
+  velocità effettiva.
+- Stamina legata alla velocità effettiva: 0–12 stud/s nessun consumo,
+  12–18 consumo leggero, oltre 18 consumo progressivamente maggiore
+  (amplificato dal peso). A stamina esaurita il personaggio non si ferma:
+  continua alla normale velocità di camminata (12 stud/s).
 
 ## Modalità previste
 

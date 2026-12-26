@@ -1,13 +1,14 @@
 Key,Source,en,it
 hud.health,HEALTH,HEALTH,SALUTE
 hud.stamina,STAMINA,STAMINA,STAMINA
+hud.speed,SPEED {speed} / {max} stud/s,SPEED {speed} / {max} stud/s,VELOCITA {speed} / {max} stud/s
 hud.weight,Weight,Weight,Peso
 hud.armor,Armor,Armor,Armatura
 hud.medikit,Medikit,Medikit,Medikit
 hud.food,Food,Food,Cibo
 hud.reloading,RELOADING...,RELOADING...,RICARICA...
 hud.you,YOU,YOU,TU
-hud.controls,Click: shoot  |  Right click: aim  |  1/2: weapon  |  R: reload  |  Shift: sprint  |  Q: dodge  |  H: medikit  |  G: food  |  C: loadout,Click: shoot  |  Right click: aim  |  1/2: weapon  |  R: reload  |  Shift: sprint  |  Q: dodge  |  H: medikit  |  G: food  |  C: loadout,Click: spara  |  Tasto destro: mira  |  1/2: arma  |  R: ricarica  |  Shift: sprint  |  Q: schivata  |  H: medikit  |  G: cibo  |  C: equipaggiamento
+hud.controls,Click: shoot  |  Right click: aim  |  1/2: weapon  |  R: reload  |  Move: auto-accelerate  |  Q: dodge  |  H: medikit  |  G: food  |  C: loadout,Click: shoot  |  Right click: aim  |  1/2: weapon  |  R: reload  |  Move: auto-accelerate  |  Q: dodge  |  H: medikit  |  G: food  |  C: loadout,Click: spara  |  Tasto destro: mira  |  1/2: arma  |  R: ricarica  |  Muoviti: accelerazione automatica  |  Q: schivata  |  H: medikit  |  G: cibo  |  C: equipaggiamento
 hud.fire,FIRE,FIRE,FUOCO
 hud.aim,AIM,AIM,MIRA
 hud.dodge,DODGE,DODGE,SCHIVA

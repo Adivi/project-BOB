@@ -1,4 +1,4 @@
-# PROJECT BOB — prototipo Duel v0.3
+# PROJECT BOB — prototipo Duel v0.4
 
 Arena Duel 1v1, lobby con poligono di tiro e sistema classi completo:
 nessun bonus innato, identità data solo dall'equipaggiamento. Ogni classe
@@ -50,7 +50,7 @@ non serve costruire nulla a mano nella place.
 | E (vicino a un drop) | Raccogli equipaggiamento |
 | Tasto destro (tenuto) | Mira con ottica |
 | R | Ricarica |
-| Shift | Sprint (consuma stamina) |
+| Movimento (WASD/stick) | Accelerazione automatica a inerzia, nessun tasto Sprint |
 | Q | Schivata (consuma stamina, cooldown in base al peso) |
 | H | Medikit |
 | G | Cibo (ripristina stamina) |
@@ -64,18 +64,32 @@ Tutti i numeri sono in `src/shared/Config.lua`. Senza equipaggiamento
 tutti i personaggi sono identici (100 salute, 100 energia): niente bonus
 di classe, la precisione dipende dall'arma e dalla situazione.
 
-| Classe | Primaria | Secondaria | Armatura | Peso | Velocità |
-| --- | --- | --- | --- | --- | --- |
-| PK | Assault Rifle | Pistol | Light (35) | 14.1 kg | 15.9 |
-| Tank | LMG | Pistol | Heavy (115) | 32.1 kg | 11.9 |
-| Sniper | Hécate II | Compact Pistol | Light (35) | 15.0 kg | 15.7 |
-| Scout | Compact SMG | Light Pistol | Ultralight (20) | 11.0 kg | 16.6 |
-| Support | Light Assault Rifle | Pistol | Medium (65) | 20.0 kg | 14.6 |
+| Classe | Primaria | Secondaria | Armatura | Peso | Vel. max | Accelerazione |
+| --- | --- | --- | --- | --- | --- | --- |
+| PK | Assault Rifle | Pistol | Light (35) | 14.1 kg | 23 stud/s | 2.0 s |
+| Tank | LMG | Pistol | Heavy (115) | 32.1 kg | 14 stud/s | 4.0 s |
+| Sniper | Hécate II | Compact Pistol | Light (35) | 15.0 kg | 20 stud/s | 2.5 s |
+| Scout | Compact SMG | Light Pistol | Ultralight (20) | 11.0 kg | 26 stud/s | 1.5 s |
+| Support | Light Assault Rifle | Pistol | Medium (65) | 20.0 kg | 19 stud/s | 3.0 s |
+
+Velocità massima e tempo di accelerazione (da 8 stud/s iniziali) dipendono
+solo dal peso totale, interpolate in modo continuo tra le ancore dei preset:
+cambiando equipaggiamento cambiano le prestazioni, mai per bonus di classe.
 
 - **Peso in kg per oggetto** (armi, armatura, medikit 1 kg, food 0.5 kg,
-  munizioni incluse): velocità, sprint, consumo/rigenerazione energia,
-  schivata e salto variano in modo continuo col carico. Sparare e
-  consumare oggetti alleggerisce davvero.
+  munizioni incluse): velocità massima, accelerazione, inerzia, schivata e
+  salto variano in modo continuo col carico. Sparare e consumare oggetti
+  alleggerisce davvero.
+- **Movimento a inerzia, niente Sprint**: si parte a 8 stud/s e si accelera
+  da soli. Correzioni leggere (W → W+A) conservano ~90% della velocità,
+  curve a 90° ~75%, inversioni a 180° frenano fino a circa metà velocità
+  prima di riaccelerare. Chi è pesante accelera piano ma conserva più
+  inerzia e recupera più lentamente. Rilasciando il comando si decelera
+  progressivamente. Mirando: tetto 10 stud/s, accelerazione ridotta,
+  maggiore stabilità dell'arma (la dispersione cresce con la velocità).
+- **Stamina dalla velocità effettiva**: fino a 12 stud/s nessun consumo,
+  12–18 leggero, oltre 18 crescente (amplificato dal peso). A stamina
+  esaurita non ci si ferma: il tetto torna alla camminata, 12 stud/s.
 - **Armatura separata**: assorbe una quota del danno (50–75% secondo il
   tipo) e si deteriora; i medikit curano la salute ma non la riparano.
 - **Tre risorse distinte**: medikit = salute, food = energia, armor =
@@ -99,8 +113,9 @@ di classe, la precisione dipende dall'arma e dalla situazione.
   personalizzati, bersagli. Tutto autoritativo.
 - `src/server/Arena.lua` — arena, lobby e poligono generati da codice.
 - `src/server/WeaponFactory.lua` — modelli originali di tutte le armi con Parts (Hécate II dettagliata).
-- `src/client/Main.client.lua` — HUD, ottica, input, fuoco automatico,
-  dispersione, editor loadout, traccianti, hitmarker.
+- `src/client/Main.client.lua` — HUD (con velocità attuale/massima), ottica,
+  input, controller di movimento a inerzia, fuoco automatico, dispersione
+  in funzione della velocità, editor loadout, traccianti, hitmarker.
 
 ## Limiti noti del prototipo
 

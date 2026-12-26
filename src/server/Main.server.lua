@@ -33,7 +33,6 @@ local ShootRemote = makeRemote("Shoot")
 local ReloadRemote = makeRemote("Reload")
 local UseItemRemote = makeRemote("UseItem")
 local SelectClassRemote = makeRemote("SelectClass")
-local SprintRemote = makeRemote("Sprint")
 local AimRemote = makeRemote("Aim")
 local DodgeRemote = makeRemote("Dodge")
 local HitMarkerRemote = makeRemote("HitMarker")
@@ -175,27 +174,22 @@ local function syncAttributes(player)
 	player:SetAttribute("OpponentName", opponent and opponent.DisplayName or "-")
 end
 
+-- Il movimento a inerzia e guidato dal client (proprietario fisico del
+-- personaggio) con le curve di Config; il server pubblica i limiti come
+-- attributi, gestisce stamina dalla velocita reale e valida le schivate.
 local function updateSpeed(player)
 	local data = playerData[player]
 	local _, humanoid = getCharacter(player)
 	if not data or not humanoid or humanoid.Health <= 0 then
 		return
 	end
-	if data.Frozen then
-		humanoid.WalkSpeed = 0
-		return
-	end
 	local weightKg = currentWeightKg(data)
 	local movement = Config.GetMovement(weightKg)
-	local speed = movement.WalkSpeed
-	if data.Sprinting and data.Stamina > 1 and not data.Aiming then
-		speed = speed * movement.SprintMultiplier
-	end
-	if data.Aiming then
-		speed = speed * 0.45
-	end
-	humanoid.WalkSpeed = speed
+	humanoid.WalkSpeed = 0 -- velocita orizzontale: controller a inerzia
 	humanoid.JumpPower = math.clamp(54 - weightKg * 0.45, 36, 52)
+	player:SetAttribute("Frozen", data.Frozen == true)
+	player:SetAttribute("MaxSpeed", math.floor(movement.MaxSpeed * 10 + 0.5) / 10)
+	player:SetAttribute("AccelTime", math.floor(movement.AccelTime * 10 + 0.5) / 10)
 end
 
 local function removeWeaponTools(player, onlyWeaponId)
@@ -702,7 +696,6 @@ local function runMatch(participants)
 		local data = playerData[participant]
 		if data then
 			data.Frozen = false
-			data.Sprinting = false
 			data.Aiming = false
 		end
 		if participant.Parent then
@@ -746,7 +739,6 @@ local function onCharacterAdded(player, character)
 
 	local data = playerData[player]
 	if data then
-		data.Sprinting = false
 		data.Aiming = false
 	end
 	if data and data.BaseLoadout then
@@ -804,7 +796,6 @@ Players.PlayerAdded:Connect(function(player)
 		Medikits = 0,
 		Food = 0,
 		Stamina = Config.BaseStamina,
-		Sprinting = false,
 		Aiming = false,
 		Frozen = false,
 		LastDodgeAt = 0,
@@ -843,22 +834,25 @@ Players.PlayerRemoving:Connect(function(player)
 	playerData[player] = nil
 end)
 
--- Stamina / sprint ----------------------------------------------------------
+-- Stamina dalla velocita effettiva (niente tasto Sprint) -------------------
+-- <= 12 stud/s: nessun consumo e rigenerazione; oltre: consumo crescente.
 task.spawn(function()
 	while true do
 		task.wait(0.1)
 		for player, data in pairs(playerData) do
-			local _, humanoid = getCharacter(player)
-			if humanoid and humanoid.Health > 0 then
-				local movement = Config.GetMovement(currentWeightKg(data))
-				local moving = humanoid.MoveDirection.Magnitude > 0.1
-				if data.Sprinting and moving and not data.Aiming and data.Stamina > 0 then
-					data.Stamina = math.max(0, data.Stamina - movement.StaminaDrain * 0.1)
-					if data.Stamina <= 0 then
-						data.Sprinting = false
-					end
-				else
-					data.Stamina = math.min(Config.BaseStamina, data.Stamina + movement.StaminaRegen * 0.1)
+			local _, humanoid, root = getCharacter(player)
+			if humanoid and root and humanoid.Health > 0 then
+				local weightKg = currentWeightKg(data)
+				local movement = Config.GetMovement(weightKg)
+				local velocity = root.AssemblyLinearVelocity
+				local speed = Vector3.new(velocity.X, 0, velocity.Z).Magnitude
+				local drain = Config.StaminaDrainForSpeed(speed, weightKg)
+				if drain > 0 and data.Stamina > 0 then
+					data.Stamina = math.max(0, data.Stamina - drain * 0.1)
+					data.LastStaminaDrainAt = os.clock()
+				elseif os.clock() - (data.LastStaminaDrainAt or 0) > 0.75 then
+					data.Stamina = math.min(Config.BaseStamina,
+						data.Stamina + movement.StaminaRegen * 0.1)
 				end
 				updateSpeed(player)
 				syncAttributes(player)
@@ -940,14 +934,6 @@ SelectClassRemote.OnServerEvent:Connect(function(player, className, custom)
 		applyClass(player, className)
 	end
 	giveWeapons(player)
-end)
-
-SprintRemote.OnServerEvent:Connect(function(player, sprinting)
-	local data = playerData[player]
-	if data then
-		data.Sprinting = sprinting == true
-		updateSpeed(player)
-	end
 end)
 
 AimRemote.OnServerEvent:Connect(function(player, aiming)
@@ -1052,7 +1038,7 @@ UseItemRemote.OnServerEvent:Connect(function(player, itemName)
 			syncAttributes(player)
 		end)
 	elseif itemName == "Food" and data.Food > 0 then
-		-- Food = energia per sprint e schivate, non salute.
+		-- Food = energia per velocita e schivate, non salute.
 		data.UsingItem = true
 		data.Food = data.Food - 1
 		syncAttributes(player)

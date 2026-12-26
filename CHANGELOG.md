@@ -1,5 +1,19 @@
 # Changelog — PROJECT BOB
 
+## v0.4 — Movimento a inerzia, niente Sprint
+- Rimossi tasto Shift e remote Sprint: accelerazione automatica da 8 stud/s.
+- Velocità massima e tempo di accelerazione dal solo peso totale, ancore sui
+  preset (Scout 26/1.5 s, PK 23/2 s, Sniper 20/2.5 s, Support 19/3 s,
+  Tank 14/4 s) interpolate in modo continuo.
+- Inerzia strategica: correzioni leggere ~90% velocità conservata, curve
+  90° ~75%, inversioni 180° frenata a circa metà velocità; arresto
+  progressivo; chi è pesante ruota e recupera più lentamente.
+- Mira: tetto 10 stud/s, accelerazione ridotta, dispersione legata alla
+  velocità effettiva (stabilità).
+- Stamina dalla velocità: gratis fino a 12 stud/s, leggera 12-18, crescente
+  oltre 18 e amplificata dal peso; a zero tetto alla camminata (12).
+- HUD con velocità attuale/massima; schivata integrata nel momentum.
+
 ## v0.3 — Sistema classi da equipaggiamento
 - Nessun bonus innato: identità delle classi solo da equipaggiamento e peso.
 - 5 classi preset (PK, Tank, Sniper, Scout, Support) con primaria + secondaria:

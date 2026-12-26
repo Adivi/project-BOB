@@ -1,11 +1,13 @@
--- PROJECT BOB - client: HUD, mira, input e feedback visivo.
--- Nessuna decisione di gameplay qui: il server resta autoritativo.
+-- PROJECT BOB - client: HUD, mira, input, movimento a inerzia.
+-- Danni/munizioni/stamina restano autoritativi sul server; il client guida
+-- la fisica del proprio personaggio con le curve condivise di Config.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 local Debris = game:GetService("Debris")
+local RunService = game:GetService("RunService")
 
 local player = Players.LocalPlayer
 local shared = ReplicatedStorage:WaitForChild("BOBShared")
@@ -27,7 +29,6 @@ local ShootRemote = remotes:WaitForChild("Shoot")
 local ReloadRemote = remotes:WaitForChild("Reload")
 local UseItemRemote = remotes:WaitForChild("UseItem")
 local SelectClassRemote = remotes:WaitForChild("SelectClass")
-local SprintRemote = remotes:WaitForChild("Sprint")
 local AimRemote = remotes:WaitForChild("Aim")
 local DodgeRemote = remotes:WaitForChild("Dodge")
 local HitMarkerRemote = remotes:WaitForChild("HitMarker")
@@ -138,7 +139,7 @@ local bannerSub = label(gui, "BannerSub", "", UDim2.fromOffset(900, 34),
 	UDim2.new(0.5, -450, 0.22, 72), 20, CYAN, Enum.TextXAlignment.Center)
 
 -- Salute e stamina (basso a sinistra)
-local vitals = panel(gui, "Vitals", UDim2.fromOffset(320, 118), UDim2.new(0, 16, 1, -134))
+local vitals = panel(gui, "Vitals", UDim2.fromOffset(320, 140), UDim2.new(0, 16, 1, -156))
 label(vitals, "HealthText", T("hud.health"), UDim2.fromOffset(90, 20), UDim2.fromOffset(12, 8), 13, GREY)
 local healthBack = Instance.new("Frame")
 healthBack.Size = UDim2.new(1, -24, 0, 16)
@@ -186,6 +187,8 @@ staminaFill.BackgroundColor3 = CYAN
 staminaFill.BorderSizePixel = 0
 staminaFill.Parent = staminaBack
 corner(staminaFill, 5)
+local speedLabel = label(vitals, "SpeedValue", "", UDim2.fromOffset(296, 16),
+	UDim2.fromOffset(12, 120), 12, CYAN)
 
 -- Munizioni e oggetti (basso a destra)
 local ammoPanel = panel(gui, "AmmoPanel", UDim2.fromOffset(300, 128), UDim2.new(1, -316, 1, -144))
@@ -262,6 +265,7 @@ end
 
 -- Pulsanti touch (utili anche da mouse per provare)
 local aiming = false
+local currentSpeed = 0 -- velocita orizzontale effettiva (controller a inerzia)
 local function touchButton(text, offsetX, offsetY, callback)
 	local button = Instance.new("TextButton")
 	button.Size = UDim2.fromOffset(76, 52)
@@ -352,8 +356,11 @@ local function shoot()
 	-- Dispersione dell'arma: mirare la riduce, muoversi la aumenta.
 	-- La precisione viene dall'arma e dalla situazione, non dalla classe.
 	local spread = aiming and weapon.SpreadAim or weapon.SpreadHip
-	if humanoid.MoveDirection.Magnitude > 0.1 and not aiming then
-		spread = spread * 1.4
+	-- Stabilita: da fermi/mirando si stringe, a piena velocita si allarga.
+	if aiming then
+		spread = spread * (0.65 + currentSpeed / 26 * 0.45)
+	else
+		spread = spread * (0.8 + currentSpeed / 26 * 0.75)
 	end
 	local direction = ray.Direction
 	if spread > 0 then
@@ -401,16 +408,139 @@ local function setAim(value)
 	UserInputService.MouseDeltaSensitivity = value and (weapon and weapon.Scope and 0.35 or 0.6) or 1
 end
 
+-- Movimento a inerzia (niente tasto Sprint) --------------------------------
+-- Parte a StartSpeed, accelera da solo fino a MaxSpeed (da peso), conserva
+-- la velocita nelle correzioni leggere, frena in curva stretta/inversione e
+-- decelera rilasciando il comando. Mirando tetto e accelerazione calano.
+-- A stamina esaurita il tetto torna alla camminata (WalkSpeed).
+local momentum = Vector3.zero -- velocita orizzontale desiderata
+local lastRootPosition = nil
+local lastDodgeAt = 0
+local speedLabelTimer = 0
+
+local function movementForWeight()
+	return Config.GetMovement(player:GetAttribute("WeightKg") or 15)
+end
+
+RunService.Heartbeat:Connect(function(dt)
+	local character = player.Character
+	local humanoid = getHumanoid()
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if not humanoid or not root or humanoid.Health <= 0 then
+		momentum = Vector3.zero
+		currentSpeed = 0
+		return
+	end
+	-- Teletrasporti (spawn/lobby): niente inerzia ereditata.
+	if lastRootPosition and (root.Position - lastRootPosition).Magnitude > 30 then
+		momentum = Vector3.zero
+	end
+	lastRootPosition = root.Position
+
+	local movement = movementForWeight()
+	local frozen = player:GetAttribute("Frozen") == true
+	local desired = humanoid.MoveDirection
+	desired = Vector3.new(desired.X, 0, desired.Z)
+	local inputMagnitude = math.min(desired.Magnitude, 1)
+	local airborne = humanoid:GetState() == Enum.HumanoidStateType.Freefall
+
+	if frozen then
+		momentum = Vector3.zero
+	elseif inputMagnitude < 0.1 then
+		-- Arresto progressivo: chi e pesante conserva piu inerzia.
+		local speed = momentum.Magnitude
+		if speed > 0 then
+			local decel = airborne and movement.StopDecel * 0.15 or movement.StopDecel
+			local newSpeed = math.max(0, speed - decel * dt)
+			momentum = momentum.Unit * newSpeed
+		end
+	else
+		local direction = desired.Unit
+		local cap = movement.MaxSpeed
+		local accel = movement.Acceleration
+		if aiming then
+			cap = math.min(cap, movement.AimMaxSpeed)
+			accel = accel * movement.AimAccelFactor
+		end
+		if (player:GetAttribute("Stamina") or 0) <= 0 then
+			cap = math.min(cap, movement.WalkSpeed)
+		end
+		cap = cap * inputMagnitude
+		if momentum.Magnitude < movement.StartSpeed and not airborne then
+			momentum = direction * math.min(movement.StartSpeed, cap)
+		else
+			-- Modello polare: direzione e modulo evolvono separatamente.
+			-- La correzione leggera (W -> W+A) conserva ~90% della velocita,
+			-- la curva a 90 gradi ~75%, l'inversione a 180 frena forte
+			-- (fino a circa meta velocita) prima di riaccelerare: chi e
+			-- pesante ruota piu piano e recupera piu lentamente (inerzia).
+			local speed = momentum.Magnitude
+			local currentDirection = speed > 0.1 and momentum.Unit or direction
+			local dot = math.clamp(currentDirection:Dot(direction), -1, 1)
+			local angle = math.acos(dot)
+			local omega = math.rad(math.clamp(
+				movement.TurnRate - speed * 2.4, 70, 220))
+			if airborne then
+				omega = omega * 0.35
+				accel = accel * 0.35
+			end
+			local newDirection = direction
+			if angle > 0.001 then
+				local alpha = math.min(1, omega * dt / angle)
+				newDirection = currentDirection:Lerp(direction, alpha).Unit
+			end
+			local retention = 1 - 0.78 * (angle / math.pi) ^ 1.25
+			local targetSpeed = cap * retention
+			if speed > targetSpeed then
+				speed = math.max(targetSpeed, speed - movement.TurnBrake * dt)
+			else
+				speed = math.min(targetSpeed, speed + accel * dt)
+			end
+			momentum = newDirection * speed
+		end
+	end
+
+	currentSpeed = momentum.Magnitude
+	humanoid.WalkSpeed = 0
+	local constraint = root:FindFirstChild("BOBMomentum")
+	if constraint then
+		constraint.VectorVelocity = momentum
+	end
+	speedLabelTimer = speedLabelTimer + dt
+	if speedLabelTimer >= 0.1 then
+		speedLabelTimer = 0
+		speedLabel.Text = T("hud.speed", {
+			speed = string.format("%.0f", currentSpeed),
+			max = string.format("%.0f", movement.MaxSpeed),
+		})
+	end
+end)
+
 local function dodge()
 	local humanoid = getHumanoid()
-	if not humanoid then
+	if not humanoid or player:GetAttribute("Frozen") then
+		return
+	end
+	local movement = movementForWeight()
+	if os.clock() - lastDodgeAt < movement.DodgeCooldown then
+		return
+	end
+	if (player:GetAttribute("Stamina") or 0) < 25 then
 		return
 	end
 	local direction = humanoid.MoveDirection
 	if direction.Magnitude < 0.1 and Workspace.CurrentCamera then
 		direction = Workspace.CurrentCamera.CFrame.LookVector
 	end
+	local flat = Vector3.new(direction.X, 0, direction.Z)
+	if flat.Magnitude < 0.1 then
+		return
+	end
+	lastDodgeAt = os.clock()
 	DodgeRemote:FireServer(direction)
+	-- La schivata entra nel momentum: poi l'inerzia la smorza con le
+	-- stesse regole dei cambi di direzione.
+	momentum = flat.Unit * math.max(currentSpeed, movement.DodgePower * 0.75)
 end
 
 touchButton(T("hud.fire"), -92, -220, shoot)
@@ -444,8 +574,6 @@ UserInputService.InputBegan:Connect(function(input, gameProcessed)
 		UseItemRemote:FireServer("Food")
 	elseif input.KeyCode == Enum.KeyCode.Q then
 		dodge()
-	elseif input.KeyCode == Enum.KeyCode.LeftShift or input.KeyCode == Enum.KeyCode.RightShift then
-		SprintRemote:FireServer(true)
 	end
 end)
 
@@ -454,8 +582,6 @@ UserInputService.InputEnded:Connect(function(input)
 		mouseHeld = false
 	elseif input.UserInputType == Enum.UserInputType.MouseButton2 then
 		setAim(false)
-	elseif input.KeyCode == Enum.KeyCode.LeftShift or input.KeyCode == Enum.KeyCode.RightShift then
-		SprintRemote:FireServer(false)
 	end
 end)
 
@@ -544,6 +670,26 @@ player:GetAttributeChangedSignal("ClassName"):Connect(function() equipSlot("Prim
 
 local function bindCharacter(character)
 	local humanoid = character:WaitForChild("Humanoid")
+	momentum = Vector3.zero
+	currentSpeed = 0
+	lastRootPosition = nil
+	task.spawn(function()
+		local root = character:WaitForChild("HumanoidRootPart")
+		if root:FindFirstChild("BOBMomentum") then
+			return
+		end
+		local attachment = Instance.new("Attachment")
+		attachment.Name = "BOBMomentumAttachment"
+		attachment.Parent = root
+		local constraint = Instance.new("LinearVelocity")
+		constraint.Name = "BOBMomentum"
+		constraint.Attachment0 = attachment
+		constraint.RelativeTo = Enum.ActuatorRelativeTo.World
+		constraint.ApplyAtCenterOfMass = true
+		constraint.MaxForce = 100000
+		constraint.VectorVelocity = Vector3.zero
+		constraint.Parent = root
+	end)
 	local function refreshHealth()
 		local ratio = math.clamp(humanoid.Health / math.max(1, humanoid.MaxHealth), 0, 1)
 		healthFill.Size = UDim2.fromScale(ratio, 1)

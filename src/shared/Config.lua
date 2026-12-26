@@ -18,27 +18,79 @@ Config.RoundSeconds = 180
 
 -- Personaggio base, identico per tutti --------------------------------------
 Config.BaseHealth = 100
-Config.BaseStamina = 100 -- energia: sprint e schivate
+Config.BaseStamina = 100 -- energia: velocita oltre la camminata e schivate
 Config.InventoryCapacityKg = 45
 
--- Peso (kg) -> prestazioni, con effetto continuo (niente soglie brusche).
--- Fasce indicative: 0-10 massima, 10-20 elevata, 20-30 media,
--- 30-40 ridotta, oltre 40 molto ridotta.
+-- Movimento a inerzia, senza tasto Sprint -----------------------------------
+-- Il personaggio parte a StartSpeed e accelera da solo fino a MaxSpeed.
+-- MaxSpeed e tempo di accelerazione dipendono SOLO dal peso totale (kg):
+-- le ancore qui sotto sono tarate sui loadout iniziali proposti da Roberto
+-- (Scout 11 kg -> 26 stud/s in 1.5 s, PK 14.1 -> 23 in 2 s,
+-- Sniper 15 -> 20 in 2.5 s, Support 20 -> 19 in 3 s, Tank 32.1 -> 14 in 4 s)
+-- e interpolate in modo continuo: cambiando equipaggiamento/peso cambiano
+-- le prestazioni, mai per bonus di classe.
+-- Accelerazione e velocita massima NON sono proporzionali: chi e pesante
+-- accelera piano ma conserva piu inerzia in curva e in arresto
+-- (TurnBrake/StopDecel piu bassi).
+local SPEED_ANCHORS = { -- { peso kg, velocita massima stud/s }
+	{ 0, 28 }, { 11, 26 }, { 14.1, 23 }, { 15, 20 },
+	{ 20, 19 }, { 32.1, 14 }, { 45, 11 },
+}
+local ACCEL_ANCHORS = { -- { peso kg, secondi da StartSpeed a MaxSpeed }
+	{ 0, 1.2 }, { 11, 1.5 }, { 14.1, 2 }, { 15, 2.5 },
+	{ 20, 3 }, { 32.1, 4 }, { 45, 5 },
+}
+local function interpolate(anchors, weightKg)
+	if weightKg <= anchors[1][1] then
+		return anchors[1][2]
+	end
+	for i = 2, #anchors do
+		if weightKg <= anchors[i][1] then
+			local x0, y0 = anchors[i - 1][1], anchors[i - 1][2]
+			local x1, y1 = anchors[i][1], anchors[i][2]
+			return y0 + (y1 - y0) * (weightKg - x0) / (x1 - x0)
+		end
+	end
+	return anchors[#anchors][2]
+end
+
 function Config.GetMovement(weightKg)
-	local walkSpeed = math.clamp(19 - weightKg * 0.22, 8.5, 18)
-	local sprintMultiplier = math.clamp(1.55 - weightKg * 0.008, 1.18, 1.5)
-	local staminaDrain = 11 + weightKg * 0.38 -- energia al secondo in sprint
-	local staminaRegen = math.clamp(27 - weightKg * 0.45, 9, 25)
-	local dodgeCooldown = math.clamp(0.9 + weightKg * 0.045, 1.2, 3)
-	local dodgePower = math.clamp(44 - weightKg * 0.45, 24, 40)
+	local maxSpeed = interpolate(SPEED_ANCHORS, weightKg)
+	local accelTime = interpolate(ACCEL_ANCHORS, weightKg)
 	return {
-		WalkSpeed = walkSpeed,
-		SprintMultiplier = sprintMultiplier,
-		StaminaDrain = staminaDrain,
-		StaminaRegen = staminaRegen,
-		DodgeCooldown = dodgeCooldown,
-		DodgePower = dodgePower,
+		StartSpeed = 8, -- velocita immediata appena si preme il movimento
+		WalkSpeed = 12, -- tetto senza stamina / soglia consumo nullo
+		MaxSpeed = maxSpeed,
+		AccelTime = accelTime,
+		Acceleration = (maxSpeed - 8) / accelTime, -- stud/s^2 in linea retta
+		-- Frenata per correggere la traiettoria: piu peso = piu inerzia.
+		TurnBrake = math.clamp(38 - weightKg * 0.5, 16, 34), -- frenata in curva/inversione
+		TurnRate = math.clamp(240 - weightKg * 3.4, 120, 220), -- gradi/s base
+		-- Decelerazione rilasciando il comando: niente scivolata eccessiva.
+		StopDecel = math.clamp(26 - weightKg * 0.35, 12, 24),
+		AimMaxSpeed = 10, -- mirando: tetto piu basso, accelerazione ridotta
+		AimAccelFactor = 0.45,
+		StaminaRegen = math.clamp(27 - weightKg * 0.45, 9, 25),
+		DodgeCooldown = math.clamp(0.9 + weightKg * 0.045, 1.2, 3),
+		DodgePower = math.clamp(44 - weightKg * 0.45, 24, 40),
 	}
+end
+
+-- Stamina legata alla velocita effettiva, non a un tasto:
+-- fino a 12 stud/s nessun consumo, 12-18 leggero, oltre 18 crescente.
+-- Il peso amplifica il consumo: a parita di velocita chi e carico fatica
+-- di piu. A stamina esaurita il tetto torna WalkSpeed (12), senza fermarsi.
+function Config.StaminaDrainForSpeed(speed, weightKg)
+	if speed <= 12 then
+		return 0
+	end
+	local base
+	if speed <= 18 then
+		base = (speed - 12) * 0.55
+	else
+		base = 3.3 + (speed - 18) * 1.1
+	end
+	return base * (0.6 + weightKg * 0.025)
 end
 
 -- Chiave di localizzazione della fascia di peso (solo per la UI).
