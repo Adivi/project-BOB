@@ -93,6 +93,26 @@ piano ma conserva più inerzia.
   (amplificato dal peso). A stamina esaurita il personaggio non si ferma:
   continua alla normale velocità di camminata (12 stud/s).
 
+## Mappa: Ashfall District (città distopica)
+
+Concept art e mappa tattica in `assets/maps/`
+(`ashfall-district-concept.webp`, `ashfall-district-tactical.png`,
+generatore `tools/generate_map.py`). Distretto urbano notturno ciano/magenta,
+240×180 stud, pensato per Duel e Squad Jam:
+
+- **Crater Plaza** centrale con monumento spezzato: arena aperta, coperture
+  basse, loot conteso.
+- **Spawn A/B** simmetrici ovest/est; tre rotte: nord (Neon Market, bancarelle
+  e vicoli per PK/Scout), centro (plaza), sud (Subway e Canal con due ponti,
+  per aggiramenti e Support).
+- **Elevated Rail** diagonale interrotta al centro: linea di tiro lunga per
+  Sniper, esposta e senza coperture.
+- **Sniper Tower** ovest e **Rooftop** est: postazioni elevate speculari.
+- Zone secondarie: Ruined Towers, Hotel Ruins, Depot.
+
+Da costruire in Roblox Studio/codice come prima mappa cittadina; dimensioni
+e linee di tiro da tarare in playtest (velocità massime 14–26 stud/s).
+
 ## Modalità previste
 
 1. **BOB Tournament** — torneo competitivo, un solo vincitore

@@ -118,6 +118,10 @@ l'ID di ciascuna immagine in `Config.Icons` (`src/shared/Config.lua`)
 come `"rbxassetid://123456789"`. Finché l'ID è vuoto l'icona resta
 nascosta e l'HUD mostra solo i testi.
 
+La mappa cittadina **Ashfall District** (concept art + mappa tattica con
+zone, spawn e rotte) è in `assets/maps/`; si rigenera la tattica con
+`python3 tools/generate_map.py`.
+
 In partita i drop a terra hanno già modelli 3D coerenti con le icone:
 valigetta medikit con croce verde, pacco razione, piastra armatura e
 sagoma dell'arma con il suo colore accento.
