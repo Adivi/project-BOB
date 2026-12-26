@@ -219,11 +219,21 @@ local function giveWeapons(player)
 	end
 	removeWeaponTools(player)
 	local backpack = player:WaitForChild("Backpack")
+	local primaryTool = nil
 	for _, weaponId in ipairs({ data.Loadout.Primary, data.Loadout.Secondary }) do
 		if weaponId and Config.Weapons[weaponId] then
 			local tool = WeaponFactory.CreateWeapon(weaponId, Config.Weapons[weaponId])
 			tool.Parent = backpack
+			if weaponId == data.Loadout.Primary then
+				primaryTool = tool
+			end
 		end
+	end
+	-- Equipaggia subito la primaria lato server: il modello compare in
+	-- mano senza dipendere dai tempi di replica/equip del client.
+	local _, humanoid = getCharacter(player)
+	if humanoid and primaryTool then
+		humanoid:EquipTool(primaryTool)
 	end
 end
 
@@ -1129,7 +1139,7 @@ ShootRemote.OnServerEvent:Connect(function(player, targetPosition)
 	if typeof(targetPosition) ~= "Vector3" then
 		return
 	end
-	local tool, _, weapon, state = getEquippedWeapon(player)
+	local tool, weaponId, weapon, state = getEquippedWeapon(player)
 	local head = character:FindFirstChild("Head")
 	if not tool or not weapon or not state or not head then
 		return
@@ -1165,7 +1175,7 @@ ShootRemote.OnServerEvent:Connect(function(player, targetPosition)
 	local handle = tool:FindFirstChild("Handle")
 	local muzzle = handle and (handle.Position + Vector3.new(0, 0.5, 0)) or origin
 	local class = Config.Classes[data.ClassName]
-	TracerRemote:FireAllClients(muzzle, endPosition, class.Color)
+	TracerRemote:FireAllClients(muzzle, endPosition, class.Color, weaponId, player.UserId)
 
 	if not result then
 		return

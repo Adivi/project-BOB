@@ -1,8 +1,8 @@
-# PROJECT BOB — prototipo Duel v0.6
+# PROJECT BOB — prototipo Duel v0.9
 
-Duel 1v1 nella città distopica **Ashfall District** (240×180 stud,
-costruita da codice: Crater Plaza, Neon Market, Subway, Canal con ponti,
-Elevated Rail, Sniper Tower/Rooftop, spawn simmetrici e tre rotte),
+Duel 1v1 sull'isola battle royale **Broken Isle** (~1400 stud,
+costruita da codice: deserto, città in rovina con torre centrale,
+prateria, campi, foresta, montagne, fiume con ponte di ferro rosso),
 lobby con poligono di tiro e sistema classi completo:
 nessun bonus innato, identità data solo dall'equipaggiamento. Ogni classe
 ha arma primaria e secondaria, armatura con punti separati dalla salute,
@@ -121,7 +121,7 @@ l'ID di ciascuna immagine in `Config.Icons` (`src/shared/Config.lua`)
 come `"rbxassetid://123456789"`. Finché l'ID è vuoto l'icona resta
 nascosta e l'HUD mostra solo i testi.
 
-La mappa cittadina **Ashfall District** (concept art + mappa tattica con
+La vecchia mappa cittadina **Ashfall District** (concept art + mappa tattica con
 zone, spawn e rotte) è in `assets/maps/`; si rigenera la tattica con
 `python3 tools/generate_map.py`.
 
@@ -133,12 +133,20 @@ sagoma dell'arma con il suo colore accento.
 
 `PROJECT-BOB-v0.6.rbxl` (consegnato con la v0.6) si apre direttamente in
 Roblox Studio: contiene gia script server/client e moduli condivisi nelle
-posizioni giuste; la mappa Ashfall District viene costruita dagli script
+posizioni giuste; la mappa Broken Isle viene costruita dagli script
 all'avvio. Per rigenerarlo dai sorgenti con Rojo:
 
 ```bash
 rojo build default.project.json -o PROJECT-BOB.rbxl
 ```
+
+## Audio degli spari
+
+Ogni arma ha suono posizionale proprio (`Config.Weapons.<arma>.Sound`:
+ID, volume, pitch, distanza). Gli ID attuali sono pubblici provvisori;
+i WAV originali in `assets/audio/` (rigenerabili con
+`python3 tools/generate_sounds.py`) vanno caricati in Asset Manager e
+i loro ID sostituiti in Config per suoni definitivi.
 
 ## Struttura del codice
 

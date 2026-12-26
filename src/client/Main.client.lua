@@ -41,6 +41,21 @@ local DARK = Color3.fromRGB(16, 20, 34)
 local WHITE = Color3.fromRGB(240, 246, 255)
 local GREY = Color3.fromRGB(165, 178, 205)
 
+-- Niente hotbar di default Roblox: l'ordine delle caselle non e
+-- controllabile e la primaria finiva nella casella 2.
+task.spawn(function()
+	local starterGui = game:GetService("StarterGui")
+	for _ = 1, 10 do
+		local ok = pcall(function()
+			starterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, false)
+		end)
+		if ok then
+			break
+		end
+		task.wait(0.5)
+	end
+end)
+
 local gui = Instance.new("ScreenGui")
 gui.Name = "BOBGui"
 gui.ResetOnSpawn = false
@@ -220,20 +235,27 @@ local itemsLabel = label(ammoPanel, "Items", "", UDim2.new(1, -20, 0, 22),
 label(gui, "Controls", T("hud.controls"),
 	UDim2.fromOffset(980, 24), UDim2.new(0.5, -490, 1, -30), 14, GREY, Enum.TextXAlignment.Center)
 
--- Mirino
+-- Mirino collegato al puntatore del mouse (in ottica Scope torna al centro)
 local crosshair = Instance.new("Frame")
 crosshair.Name = "Crosshair"
-crosshair.Size = UDim2.fromOffset(4, 4)
-crosshair.Position = UDim2.new(0.5, -2, 0.5, -2)
-crosshair.BackgroundColor3 = CYAN
+crosshair.Size = UDim2.fromOffset(53, 53)
+crosshair.Position = UDim2.new(0.5, -26, 0.5, -26)
+crosshair.BackgroundTransparency = 1
 crosshair.BorderSizePixel = 0
 crosshair.Parent = gui
-corner(crosshair, 2)
+local crosshairDot = Instance.new("Frame")
+crosshairDot.Size = UDim2.fromOffset(4, 4)
+crosshairDot.Position = UDim2.fromOffset(24, 24)
+crosshairDot.BackgroundColor3 = CYAN
+crosshairDot.BorderSizePixel = 0
+crosshairDot.Parent = crosshair
+corner(crosshairDot, 2)
+local crosshairLines = {}
 for _, data in ipairs({
-	{ UDim2.fromOffset(16, 2), UDim2.new(0.5, -26, 0.5, -1) },
-	{ UDim2.fromOffset(16, 2), UDim2.new(0.5, 10, 0.5, -1) },
-	{ UDim2.fromOffset(2, 16), UDim2.new(0.5, -1, 0.5, -26) },
-	{ UDim2.fromOffset(2, 16), UDim2.new(0.5, -1, 0.5, 10) },
+	{ UDim2.fromOffset(16, 2), UDim2.fromOffset(0, 25) },
+	{ UDim2.fromOffset(16, 2), UDim2.fromOffset(37, 25) },
+	{ UDim2.fromOffset(2, 16), UDim2.fromOffset(25, 0) },
+	{ UDim2.fromOffset(2, 16), UDim2.fromOffset(25, 37) },
 }) do
 	local line = Instance.new("Frame")
 	line.Size = data[1]
@@ -241,7 +263,8 @@ for _, data in ipairs({
 	line.BackgroundColor3 = WHITE
 	line.BackgroundTransparency = 0.15
 	line.BorderSizePixel = 0
-	line.Parent = gui
+	line.Parent = crosshair
+	table.insert(crosshairLines, line)
 end
 
 local hitLabel = label(gui, "HitMarker", "", UDim2.fromOffset(220, 36),
@@ -352,6 +375,8 @@ equipSlot = function(slot)
 	end)
 end
 
+local playShotSound = nil -- assegnata sotto, vicino al tracer
+local lastLocalShotAt = 0
 local function shoot()
 	local character = player.Character
 	local humanoid = getHumanoid()
@@ -363,12 +388,31 @@ local function shoot()
 		equipSlot("Primary")
 		return
 	end
+	-- Caricatore vuoto o ricarica in corso: niente sparo, niente suono.
+	local slot = weapon.Slot or "Primary"
+	local ammo = player:GetAttribute(slot .. "Ammo")
+	if (ammo ~= nil and ammo <= 0)
+		or player:GetAttribute(slot .. "Reloading") then
+		return
+	end
+	-- Rispetta la cadenza dell'arma anche per suono/click locali.
+	local now = os.clock()
+	if now - lastLocalShotAt < weapon.FireCooldown then
+		return
+	end
+	lastLocalShotAt = now
 	local camera = Workspace.CurrentCamera
 	if not camera then
 		return
 	end
 	local viewport = camera.ViewportSize
-	local ray = camera:ViewportPointToRay(viewport.X / 2, viewport.Y / 2)
+	-- Il colpo va dove punta il mirino/mouse; con ottica Scope al centro.
+	local aimX, aimY = viewport.X / 2, viewport.Y / 2
+	if not (aiming and weapon.Scope) and UserInputService.MouseEnabled then
+		local mouse = UserInputService:GetMouseLocation()
+		aimX, aimY = mouse.X, mouse.Y
+	end
+	local ray = camera:ViewportPointToRay(aimX, aimY)
 	-- Dispersione dell'arma: mirare la riduce, muoversi la aumenta.
 	-- La precisione viene dall'arma e dalla situazione, non dalla classe.
 	local spread = aiming and weapon.SpreadAim or weapon.SpreadHip
@@ -379,6 +423,27 @@ local function shoot()
 		spread = spread * (0.8 + currentSpeed / 26 * 0.75)
 	end
 	local direction = ray.Direction
+	-- Niente spari all'indietro: la direzione viene limitata a 80 gradi
+	-- rispetto a dove guarda il personaggio.
+	local root = character:FindFirstChild("HumanoidRootPart")
+	if root then
+		local facing = Vector3.new(root.CFrame.LookVector.X, 0,
+			root.CFrame.LookVector.Z)
+		local flat = Vector3.new(direction.X, 0, direction.Z)
+		if facing.Magnitude > 0.01 and flat.Magnitude > 0.01 then
+			facing = facing.Unit
+			local flatUnit = flat.Unit
+			local maxDot = math.cos(math.rad(80))
+			if facing:Dot(flatUnit) < maxDot then
+				local side = facing:Cross(flatUnit).Y >= 0 and 1 or -1
+				local clamped = facing * maxDot
+					+ Vector3.new(-facing.Z, 0, facing.X)
+						* (side * math.sin(math.rad(80)))
+				direction = (clamped * flat.Magnitude
+					+ Vector3.new(0, direction.Y, 0)).Unit
+			end
+		end
+	end
 	if spread > 0 then
 		local pitch = math.rad((math.random() * 2 - 1) * spread)
 		local yaw = math.rad((math.random() * 2 - 1) * spread)
@@ -392,6 +457,13 @@ local function shoot()
 	local result = Workspace:Raycast(ray.Origin, direction * weapon.Range, params)
 	local target = result and result.Position or (ray.Origin + direction * weapon.Range)
 	ShootRemote:FireServer(target)
+	-- Suono immediato per chi spara: niente ritardo da server/caricamento.
+	if playShotSound then
+		local weaponId = equippedWeapon()
+		local root = character:FindFirstChild("HumanoidRootPart")
+		local origin = root and root.Position or ray.Origin
+		playShotSound(origin, weaponId, true)
+	end
 end
 
 local mouseHeld = false
@@ -412,24 +484,159 @@ local function startFiring()
 	end)
 end
 
-local function setAim(value)
-	aiming = value
+-- In mira l'avatar scompare (solo per chi gioca): resta l'arma in prima
+-- persona, o solo l'ottica per le armi con Scope.
+local function setAvatarHidden(hidden, hideWeapon)
+	local character = player.Character
+	if not character then
+		return
+	end
+	for _, descendant in ipairs(character:GetDescendants()) do
+		if descendant:IsA("BasePart") then
+			local inTool = descendant:FindFirstAncestorOfClass("Tool") ~= nil
+			-- Al ripristino (hidden=false) vanno toccate tutte le parti,
+			-- arma inclusa, altrimenti resta invisibile dopo lo Scope.
+			if not hidden or not inTool or hideWeapon then
+				descendant.LocalTransparencyModifier = hidden and 1 or 0
+			end
+		end
+	end
+end
+
+-- Zoom salvato prima della mira e ripristinato all'uscita.
+local savedZoomDistance = nil
+local savedFieldOfView = nil
+local zoomRestoreToken = 0
+local defaultMinZoom = player.CameraMinZoomDistance
+local defaultMaxZoom = player.CameraMaxZoomDistance
+
+local function aimWeapon()
 	local _, weapon = equippedWeapon()
+	if weapon then
+		return weapon
+	end
+	local primaryId = player:GetAttribute("PrimaryWeaponId")
+	return primaryId and Config.Weapons[primaryId] or nil
+end
+
+local function setAim(value)
+	local wasAiming = aiming
+	local weapon = aimWeapon()
+	-- Per ora il tasto destro attiva la mira solo per il fucile da
+	-- cecchino (Scope): per le altre armi nessun effetto.
+	if value and not (weapon and weapon.Scope) then
+		if wasAiming then
+			setAim(false)
+		end
+		return
+	end
+	aiming = value
+	if value and not equippedWeapon() then
+		-- Arma non ancora in mano: equipaggiala e rinfresca la mira
+		-- appena arriva, cosi il mirino custom appare subito.
+		equipSlot("Primary")
+		task.delay(0.3, function()
+			if aiming then
+				setAim(true)
+			end
+		end)
+	end
 	scope.Visible = value and weapon ~= nil and weapon.Scope == true
 	AimRemote:FireServer(value)
 	local camera = Workspace.CurrentCamera
+	if value and not wasAiming and camera then
+		-- Salva livello di zoom (distanza telecamera-personaggio) e FOV.
+		local character = player.Character
+		local root = character and character:FindFirstChild("HumanoidRootPart")
+		if root then
+			savedZoomDistance = (camera.CFrame.Position - root.Position).Magnitude
+		end
+		savedFieldOfView = camera.FieldOfView
+	end
 	if camera then
-		camera.FieldOfView = value and (weapon and weapon.AimFov or 52) or 70
+		camera.FieldOfView = value and (weapon and weapon.AimFov or 52)
+			or (savedFieldOfView or 70)
+	end
+	if not value and wasAiming and savedZoomDistance then
+		-- Ripristina lo zoom: forza min=max alla distanza salvata per un
+		-- istante, poi rimette i limiti normali della rotella.
+		zoomRestoreToken = zoomRestoreToken + 1
+		local token = zoomRestoreToken
+		local distance = math.clamp(savedZoomDistance,
+			defaultMinZoom, defaultMaxZoom)
+		player.CameraMinZoomDistance = distance
+		player.CameraMaxZoomDistance = distance
+		task.delay(0.1, function()
+			if zoomRestoreToken == token and not aiming then
+				player.CameraMinZoomDistance = defaultMinZoom
+				player.CameraMaxZoomDistance = defaultMaxZoom
+			end
+		end)
+		savedZoomDistance = nil
+		savedFieldOfView = nil
 	end
 	UserInputService.MouseDeltaSensitivity = value and (weapon and weapon.Scope and 0.35 or 0.6) or 1
-	-- Mirando, il mouse si blocca al centro: muovendolo si ruota la
-	-- telecamera e il mirino (fisso al centro schermo) segue lo sguardo.
+	-- Il mirino segue il puntatore del mouse, che resta libero.
+	-- Solo con ottica Scope: mouse bloccato al centro e prima persona.
+	local scoped = value and weapon ~= nil and weapon.Scope == true
 	if UserInputService.MouseEnabled then
-		UserInputService.MouseBehavior = value
+		UserInputService.MouseBehavior = scoped
 			and Enum.MouseBehavior.LockCenter or Enum.MouseBehavior.Default
-		UserInputService.MouseIconEnabled = not value
+		UserInputService.MouseIconEnabled = not scoped
+	end
+	-- In mira l'avatar scompare per chi gioca (con Scope anche l'arma).
+	-- Telecamera sulla spalla destra: il personaggio non sta sotto il mirino.
+	player.CameraMode = scoped and Enum.CameraMode.LockFirstPerson
+		or Enum.CameraMode.Classic
+	setAvatarHidden(value, scoped)
+	local humanoid = getHumanoid()
+	if humanoid then
+		humanoid.CameraOffset = scoped and Vector3.zero
+			or Vector3.new(2.2, 1.4, 0)
 	end
 end
+
+-- Il mirino segue il mouse; diventa rosso quando il puntatore e oltre
+-- il limite di 80 gradi (lo sparo verrebbe deviato, mai all'indietro).
+RunService.RenderStepped:Connect(function()
+	local weapon = aimWeapon()
+	local scoped = aiming and weapon ~= nil and weapon.Scope == true
+	local camera = Workspace.CurrentCamera
+	if scoped or not UserInputService.MouseEnabled or not camera then
+		crosshair.Visible = true
+		local viewport = camera and camera.ViewportSize or Vector2.new(800, 600)
+		crosshair.Position = UDim2.fromOffset(viewport.X / 2 - 26,
+			viewport.Y / 2 - 26)
+		crosshairDot.BackgroundColor3 = CYAN
+		return
+	end
+	local mouse = UserInputService:GetMouseLocation()
+	local viewport = camera.ViewportSize
+	-- Cursore fuori dalla finestra di gioco: mirino nascosto.
+	crosshair.Visible = mouse.X >= 0 and mouse.Y >= 0
+		and mouse.X <= viewport.X and mouse.Y <= viewport.Y
+	crosshair.Position = UDim2.fromOffset(
+		math.clamp(mouse.X, 0, viewport.X) - 26,
+		math.clamp(mouse.Y, 0, viewport.Y) - 26)
+	local blocked = false
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if root then
+		local ray = camera:ViewportPointToRay(mouse.X, mouse.Y)
+		local facing = Vector3.new(root.CFrame.LookVector.X, 0,
+			root.CFrame.LookVector.Z)
+		local flat = Vector3.new(ray.Direction.X, 0, ray.Direction.Z)
+		if facing.Magnitude > 0.01 and flat.Magnitude > 0.01 then
+			blocked = facing.Unit:Dot(flat.Unit) < math.cos(math.rad(80))
+		end
+	end
+	crosshairDot.BackgroundColor3 = blocked
+		and Color3.fromRGB(255, 70, 85) or CYAN
+	for _, line in ipairs(crosshairLines) do
+		line.BackgroundColor3 = blocked
+			and Color3.fromRGB(255, 70, 85) or WHITE
+	end
+end)
 
 -- Movimento a inerzia (niente tasto Sprint) --------------------------------
 -- Parte a StartSpeed, accelera da solo fino a MaxSpeed (da peso), conserva
@@ -612,6 +819,37 @@ UserInputService.InputEnded:Connect(function(input)
 	end
 end)
 
+-- Se il cursore esce dalla finestra o la finestra perde il focus, il
+-- rilascio del tasto potrebbe non arrivare: chiudi fuoco e mira (con
+-- ripristino dello zoom) invece di restare bloccati in modalita mirino.
+UserInputService.WindowFocusReleased:Connect(function()
+	mouseHeld = false
+	if aiming then
+		setAim(false)
+	end
+end)
+
+-- Caselle inventario BOB: [1] primaria sempre, [2] secondaria sempre.
+local function makeSlotBox(index, xOffset)
+	local box = Instance.new("TextLabel")
+	box.Name = "WeaponSlot" .. index
+	box.Size = UDim2.fromOffset(190, 44)
+	box.Position = UDim2.new(0.5, xOffset, 1, -118)
+	box.BackgroundColor3 = DARK
+	box.BackgroundTransparency = 0.35
+	box.BorderSizePixel = 0
+	box.Font = Enum.Font.GothamBold
+	box.TextSize = 15
+	box.TextColor3 = WHITE
+	box.Text = "[" .. index .. "]"
+	box.Parent = gui
+	corner(box, 8)
+	return box
+end
+local slot1Box = makeSlotBox(1, -196)
+local slot2Box = makeSlotBox(2, 6)
+local ACTIVE_RED = Color3.fromRGB(255, 70, 85)
+
 -- Aggiornamento HUD ----------------------------------------------------------
 refreshHud = function()
 	local className = player:GetAttribute("ClassName") or Config.DefaultClass
@@ -667,6 +905,20 @@ refreshHud = function()
 		ammoLabel.Text = tostring(ammo) .. " / " .. tostring(reserve)
 		ammoLabel.TextColor3 = ammo == 0 and MAGENTA or WHITE
 	end
+	slot1Box.Text = "[1] " .. string.upper(weaponName(player:GetAttribute("PrimaryWeaponId")))
+	slot2Box.Text = "[2] " .. string.upper(weaponName(player:GetAttribute("SecondaryWeaponId")))
+	local equippedWeaponId = equippedWeapon()
+	local equippedSlot = nil
+	if equippedWeaponId
+		and equippedWeaponId == player:GetAttribute("PrimaryWeaponId") then
+		equippedSlot = "Primary"
+	elseif equippedWeaponId
+		and equippedWeaponId == player:GetAttribute("SecondaryWeaponId") then
+		equippedSlot = "Secondary"
+	end
+	-- Arma attiva in rosso, le altre in bianco. Niente outline.
+	slot1Box.TextColor3 = equippedSlot == "Primary" and ACTIVE_RED or WHITE
+	slot2Box.TextColor3 = equippedSlot == "Secondary" and ACTIVE_RED or WHITE
 	slotsLabel.Text = "[1] " .. tostring(player:GetAttribute("PrimaryAmmo") or 0)
 		.. "+" .. tostring(player:GetAttribute("PrimaryReserve") or 0)
 		.. "   [2] " .. tostring(player:GetAttribute("SecondaryAmmo") or 0)
@@ -700,8 +952,22 @@ for _, attribute in ipairs({
 end
 player:GetAttributeChangedSignal("ClassName"):Connect(function() equipSlot("Primary") end)
 
+-- Se un'arma arriva nello zaino mentre le mani sono vuote (spawn o
+-- cambio classe), equipaggia la primaria: il modello deve comparire.
+local backpack = player:WaitForChild("Backpack")
+backpack.ChildAdded:Connect(function(child)
+	if child:IsA("Tool") and not equippedWeapon() then
+		task.defer(function()
+			if not equippedWeapon() then
+				equipSlot("Primary")
+			end
+		end)
+	end
+end)
+
 local function bindCharacter(character)
 	local humanoid = character:WaitForChild("Humanoid")
+	humanoid.CameraOffset = Vector3.new(2.2, 1.4, 0)
 	momentum = Vector3.zero
 	currentSpeed = 0
 	lastRootPosition = nil
@@ -714,8 +980,17 @@ local function bindCharacter(character)
 	end
 	humanoid.HealthChanged:Connect(refreshHealth)
 	character.ChildAdded:Connect(function(child)
-		if child:IsA("Tool") and refreshHud then
-			task.defer(refreshHud)
+		if child:IsA("Tool") then
+			if refreshHud then
+				task.defer(refreshHud)
+			end
+			if aiming then
+				task.defer(function()
+					if aiming then
+						setAim(true)
+					end
+				end)
+			end
 		end
 	end)
 	refreshHealth()
@@ -967,7 +1242,84 @@ HitMarkerRemote.OnClientEvent:Connect(function(damage, isHeadshot, empty, killed
 	end)
 end)
 
-TracerRemote.OnClientEvent:Connect(function(origin, target, color)
+-- Cache suoni sparo: istanze create subito, precaricate e "riscaldate"
+-- con una riproduzione muta, cosi il primo sparo non aspetta il download
+-- dell'asset (ritardo di circa 1 secondo al primo utilizzo).
+local shotSoundTemplates = {}
+do
+	local soundService = game:GetService("SoundService")
+	local toPreload = {}
+	for weaponId, weapon in pairs(Config.Weapons) do
+		if weapon.Sound and weapon.Sound.Id ~= "" then
+			local template = Instance.new("Sound")
+			template.Name = "BOBShot_" .. weaponId
+			template.SoundId = weapon.Sound.Id
+			template.Volume = 0
+			template.Parent = soundService
+			shotSoundTemplates[weaponId] = template
+			table.insert(toPreload, template)
+		end
+	end
+	task.spawn(function()
+		game:GetService("ContentProvider"):PreloadAsync(toPreload)
+		for _, template in pairs(shotSoundTemplates) do
+			template:Play()
+		end
+		task.wait(0.15)
+		for _, template in pairs(shotSoundTemplates) do
+			template:Stop()
+		end
+	end)
+end
+
+-- Suono di sparo posizionale, coerente col tipo di arma (Config.Sound):
+-- volume, pitch e distanza di udibilita diversi per ogni arma.
+playShotSound = function(origin, weaponId, localShooter)
+	local weapon = weaponId and Config.Weapons[weaponId]
+	local soundConfig = weapon and weapon.Sound
+	if not soundConfig or soundConfig.Id == "" then
+		return
+	end
+	if localShooter then
+		-- Chi spara: clone del suono in cache (gia caricato) in
+		-- SoundService, immediato anche al primo colpo.
+		local template = shotSoundTemplates[weaponId]
+		local sound = template and template:Clone() or Instance.new("Sound")
+		sound.SoundId = soundConfig.Id
+		sound.Volume = soundConfig.Volume or 0.9
+		sound.PlaybackSpeed = soundConfig.Pitch or 1
+		sound.Parent = game:GetService("SoundService")
+		sound:Play()
+		Debris:AddItem(sound, 3)
+		return
+	end
+	local emitter = Instance.new("Part")
+	emitter.Name = "ShotSound"
+	emitter.Size = Vector3.new(0.2, 0.2, 0.2)
+	emitter.CFrame = CFrame.new(origin)
+	emitter.Transparency = 1
+	emitter.Anchored = true
+	emitter.CanCollide = false
+	emitter.CanQuery = false
+	emitter.CanTouch = false
+	emitter.Parent = Workspace
+	local template = shotSoundTemplates[weaponId]
+	local sound = template and template:Clone() or Instance.new("Sound")
+	sound.SoundId = soundConfig.Id
+	sound.Volume = soundConfig.Volume or 0.9
+	sound.PlaybackSpeed = soundConfig.Pitch or 1
+	sound.RollOffMode = Enum.RollOffMode.InverseTapered
+	sound.RollOffMinDistance = 12
+	sound.RollOffMaxDistance = soundConfig.RollOffMax or 300
+	sound.Parent = emitter
+	sound:Play()
+	Debris:AddItem(emitter, 3)
+end
+
+TracerRemote.OnClientEvent:Connect(function(origin, target, color, weaponId, shooterUserId)
+	if shooterUserId ~= player.UserId then
+		playShotSound(origin, weaponId)
+	end
 	if typeof(origin) ~= "Vector3" or typeof(target) ~= "Vector3" then
 		return
 	end

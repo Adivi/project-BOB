@@ -1,5 +1,125 @@
 # Changelog — PROJECT BOB
 
+## v0.9.3 — Tetti a capanna e niente alberi nelle case
+- Falde tetto invertite (profilo a M): ora colmo centrale con trave.
+- Registro posizioni case: alberi non nascono entro 34 stud.
+
+## v0.9.2 — Fix flicker ai confini tra zone
+- I suoli di zona erano complanari (stessa quota) e ai confini
+  flickeravano (z-fighting). Quote sfalsate di 0.18 stud per zona,
+  citta/strade/piazza sopra a cascata.
+
+## v0.9.1 — Fix orientamento cilindri mappa (alberi/torre/cactus)
+- In Roblox l'asse dei cilindri e X: tronchi, cactus e torre erano
+  sdraiati e le chiome galleggiavano. Helper vcyl verticale, pini con
+  tronco visibile e chioma a piani, alberi con rami, colture basse.
+
+## v0.9.0 — Nuova mappa isola Broken Isle (niente neon)
+- Ashfall District sostituita da un'isola battle royale ~1400 stud con
+  ambienti enormi: deserto nord (dune, cactus, grotte), citta in rovina
+  centrale con torre ~245 stud, prateria ovest, campi est, foresta
+  sud-est (120 pini), montagne innevate sud, fiume con ponte di ferro
+  rosso. Colori naturali, luce diurna/crepuscolo, oceano intorno.
+- Spawn Duel ai margini opposti della citta (-240/+240).
+
+## v0.8.0 — Primo sparo senza ritardo audio
+- Cache di istanze Sound per arma create all'avvio, precaricate e
+  riscaldate con riproduzione muta: il primo utilizzo dell'arma di
+  default non aspetta piu il download dell'asset (~1 s di ritardo).
+
+## v0.7.9 — Caselle inventario: attiva rossa, altre bianche
+- Rimossa outline ciano dalle caselle [1]/[2]: arma attiva con testo
+  rosso, le altre in bianco.
+
+## v0.7.8 — Niente suono a caricatore vuoto
+- Con caricatore vuoto o ricarica in corso il click non produce sparo
+  ne suono; il suono locale rispetta anche la cadenza dell'arma.
+
+## v0.7.7 — Suoni da armi da fuoco reali
+- Sostituito il campione sintetico "laser" con registrazioni da fuoco
+  reali (tipo Audio verificato via API Roblox): sniper dedicato per
+  l'Hecate II, fucile/pistola realistico per assalto e pistola, sparo
+  secco per SMG e pistole compatte. LMG invariata (piaceva gia).
+
+## v0.7.6 — ID audio sparo verificato
+- Gli ID precedenti non erano asset audio ("Asset type does not match
+  requested type"). Sostituiti con un campione sparo CC0 verificato
+  (rbxassetid://104958241297006); carattere per arma via pitch/volume:
+  Hecate II grave e forte, SMG acuta e discreta, pistole secche.
+
+## v0.7.5 — Fix errore FindFirstChild su stringa (suoni/cambio arma)
+- equippedWeapon() restituisce (weaponId, weapon): il codice suono e
+  l'evidenziazione caselle lo trattavano come Tool, generando
+  "attempt to call missing method FindFirstChild of string" e
+  bloccando il suono di sparo. Corretti entrambi gli usi.
+
+## v0.7.4 — Caselle inventario BOB e suono shooter garantito
+- Hotbar Roblox disattivata (ordine caselle non controllabile: la
+  primaria finiva nella casella 2). Caselle BOB in basso: [1] arma
+  primaria sempre, [2] secondaria sempre, evidenziata quella in mano.
+- Suono di chi spara riprodotto in SoundService: sempre udibile e
+  immediato. Gli altri giocatori lo sentono posizionale dal tracer.
+
+## v0.7.3 — Fix suoni sparo spariti
+- La dichiarazione di playShotSound era dopo shoot(): in Lua la
+  funzione vedeva una globale vuota e il suono locale non partiva.
+  Dichiarazione spostata prima di shoot().
+
+## v0.7.2 — Fix arma invisibile dopo Scope, suoni immediati
+- Uscendo dal cannocchiale l'arma ricompare: il ripristino visibilita
+  ora tocca anche le parti del Tool (prima restavano trasparenti).
+- Suono di sparo immediato per chi spara (locale, senza attesa del
+  server), precaricamento degli audio all'avvio, rimossa la variazione
+  casuale di pitch che rendeva i suoni robotici.
+
+## v0.7.1 — Fix arma primaria non visibile di default
+- La primaria (es. Hecate II dello Sniper) viene equipaggiata subito
+  lato server a spawn/cambio classe/round: il modello compare in mano
+  senza dover cambiare arma. Fallback client: arma nuova nello zaino
+  con mani vuote -> equipaggio automatico della primaria.
+
+## v0.7.0 — Effetti audio degli spari per tipo di arma
+- Ogni arma ha il suo suono di sparo posizionale (volume, pitch e
+  distanza di udibilita in Config.Weapons.<arma>.Sound): Hecate II
+  profonda e lontana, LMG pesante, SMG silenziata e corta, pistole
+  secche e acute, fucili d'assalto nel mezzo. Piccola variazione
+  casuale di pitch per raffiche meno monotone.
+- ID pubblici provvisori; WAV originali generati da
+  tools/generate_sounds.py in assets/audio/ da caricare in Asset
+  Manager per sostituire gli ID con suoni definitivi propri.
+
+## v0.6.7 — Mira tasto destro solo per il fucile da cecchino
+- Il tasto destro attiva la modalita mirino solo con l'Hecate II
+  (ottica Scope); per tutte le altre armi non ha alcun effetto
+  (niente zoom, niente avatar nascosto, niente rallentamento).
+
+## v0.6.6 — Mirino custom subito per ogni arma
+- Fix: premendo il tasto destro appena cambiata classe/spawn, il mirino
+  custom (ottica Scope per l'Hecate II, mirino mouse per le altre armi)
+  appare subito anche se il Tool non e ancora in mano: la mira legge
+  l'arma dall'attributo server, riequipaggia la primaria e si rinfresca
+  quando il Tool arriva nel personaggio.
+
+## v0.6.5 — Zoom salvato/ripristinato e cursore fuori finestra
+- Entrando in mira si salvano distanza di zoom e FOV; uscendo vengono
+  ripristinati esattamente com'erano.
+- Se il cursore esce dalla finestra di gioco il mirino si nasconde; se
+  la finestra perde il focus, fuoco e mira si chiudono da soli (con
+  ripristino zoom) invece di restare bloccati.
+
+## v0.6.4 — Mirino collegato al mouse
+- Il mirino segue il puntatore del mouse e gli spari vanno dove punta
+  il mouse (con ottica Scope resta al centro, prima persona).
+- Niente spari all'indietro: la direzione di tiro e limitata a 80 gradi
+  rispetto a dove guarda il personaggio; oltre il limite il mirino
+  diventa rosso e il colpo viene deviato al limite.
+
+## v0.6.3 — Mira in prima persona, avatar nascosto
+- Mirando (tasto destro) si passa in prima persona e l'avatar scompare
+  per chi gioca; con l'ottica Scope scompare anche l'arma, resta solo il
+  reticolo. Fuori mira, telecamera sulla spalla destra: il personaggio
+  non sta piu sotto il mirino centrale.
+
 ## v0.6.2 — Mira con mouse bloccato al centro
 - Tenendo premuto il tasto destro per mirare, il mouse si blocca al
   centro schermo: muovendolo si ruota la telecamera e il mirino segue

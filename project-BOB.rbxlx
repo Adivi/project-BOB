@@ -1,0 +1,3987 @@
+<roblox version="4">
+  <Item class="ReplicatedStorage" referent="0">
+    <Properties>
+      <string name="Name">ReplicatedStorage</string>
+    </Properties>
+    <Item class="Folder" referent="1">
+      <Properties>
+        <string name="Name">BOBShared</string>
+      </Properties>
+      <Item class="ModuleScript" referent="2">
+        <Properties>
+          <string name="Name">Config</string>
+          <string name="Source"><![CDATA[-- PROJECT BOB - configurazione condivisa
+-- Tutti i valori di bilanciamento del prototipo vivono qui.
+--
+-- Principio di design: nessuna abilita soprannaturale, nessun bonus innato.
+-- Senza equipaggiamento tutti i personaggi sono identici: le classi sono
+-- solo configurazioni iniziali di armi, armatura e risorse, e il peso
+-- totale in kg determina la mobilita in modo continuo.
+
+local Config = {}
+
+Config.GameName = "PROJECT BOB"
+-- Lingua UI: "en" (predefinita), "it", oppure "auto" (lingua del giocatore).
+-- I testi sono in Strings.lua, separati dal codice.
+Config.Language = "en"
+Config.RoundsToWin = 3
+Config.CountdownSeconds = 3
+Config.RoundSeconds = 180
+
+-- Personaggio base, identico per tutti --------------------------------------
+Config.BaseHealth = 100
+Config.BaseStamina = 100 -- energia: velocita oltre la camminata e schivate
+Config.InventoryCapacityKg = 45
+
+-- Movimento a inerzia, senza tasto Sprint -----------------------------------
+-- Il personaggio parte a StartSpeed e accelera da solo fino a MaxSpeed.
+-- MaxSpeed e tempo di accelerazione dipendono SOLO dal peso totale (kg):
+-- le ancore qui sotto sono tarate sui loadout iniziali proposti da Roberto
+-- (Scout 11 kg -> 26 stud/s in 1.5 s, PK 14.1 -> 23 in 2 s,
+-- Sniper 15 -> 20 in 2.5 s, Support 20 -> 19 in 3 s, Tank 32.1 -> 14 in 4 s)
+-- e interpolate in modo continuo: cambiando equipaggiamento/peso cambiano
+-- le prestazioni, mai per bonus di classe.
+-- Accelerazione e velocita massima NON sono proporzionali: chi e pesante
+-- accelera piano ma conserva piu inerzia in curva e in arresto
+-- (TurnBrake/StopDecel piu bassi).
+local SPEED_ANCHORS = { -- { peso kg, velocita massima stud/s }
+	{ 0, 28 }, { 11, 26 }, { 14.1, 23 }, { 15, 20 },
+	{ 20, 19 }, { 32.1, 14 }, { 45, 11 },
+}
+local ACCEL_ANCHORS = { -- { peso kg, secondi da StartSpeed a MaxSpeed }
+	{ 0, 1.2 }, { 11, 1.5 }, { 14.1, 2 }, { 15, 2.5 },
+	{ 20, 3 }, { 32.1, 4 }, { 45, 5 },
+}
+local function interpolate(anchors, weightKg)
+	if weightKg <= anchors[1][1] then
+		return anchors[1][2]
+	end
+	for i = 2, #anchors do
+		if weightKg <= anchors[i][1] then
+			local x0, y0 = anchors[i - 1][1], anchors[i - 1][2]
+			local x1, y1 = anchors[i][1], anchors[i][2]
+			return y0 + (y1 - y0) * (weightKg - x0) / (x1 - x0)
+		end
+	end
+	return anchors[#anchors][2]
+end
+
+function Config.GetMovement(weightKg)
+	local maxSpeed = interpolate(SPEED_ANCHORS, weightKg)
+	local accelTime = interpolate(ACCEL_ANCHORS, weightKg)
+	return {
+		StartSpeed = 8, -- velocita immediata appena si preme il movimento
+		WalkSpeed = 12, -- tetto senza stamina / soglia consumo nullo
+		MaxSpeed = maxSpeed,
+		AccelTime = accelTime,
+		Acceleration = (maxSpeed - 8) / accelTime, -- stud/s^2 in linea retta
+		-- Frenata per correggere la traiettoria: piu peso = piu inerzia.
+		TurnBrake = math.clamp(38 - weightKg * 0.5, 16, 34), -- frenata in curva/inversione
+		TurnRate = math.clamp(240 - weightKg * 3.4, 120, 220), -- gradi/s base
+		-- Decelerazione rilasciando il comando: niente scivolata eccessiva.
+		StopDecel = math.clamp(26 - weightKg * 0.35, 12, 24),
+		AimMaxSpeed = 10, -- mirando: tetto piu basso, accelerazione ridotta
+		AimAccelFactor = 0.45,
+		StaminaRegen = math.clamp(27 - weightKg * 0.45, 9, 25),
+		DodgeCooldown = math.clamp(0.9 + weightKg * 0.045, 1.2, 3),
+		DodgePower = math.clamp(44 - weightKg * 0.45, 24, 40),
+	}
+end
+
+-- Stamina legata alla velocita effettiva, non a un tasto:
+-- fino a 12 stud/s nessun consumo, 12-18 leggero, oltre 18 crescente.
+-- Il peso amplifica il consumo: a parita di velocita chi e carico fatica
+-- di piu. A stamina esaurita il tetto torna WalkSpeed (12), senza fermarsi.
+function Config.StaminaDrainForSpeed(speed, weightKg)
+	if speed <= 12 then
+		return 0
+	end
+	local base
+	if speed <= 18 then
+		base = (speed - 12) * 0.55
+	else
+		base = 3.3 + (speed - 18) * 1.1
+	end
+	return base * (0.6 + weightKg * 0.025)
+end
+
+-- Chiave di localizzazione della fascia di peso (solo per la UI).
+function Config.WeightTier(weightKg)
+	if weightKg <= 10 then
+		return "weight.maximum"
+	elseif weightKg <= 20 then
+		return "weight.high"
+	elseif weightKg <= 30 then
+		return "weight.medium"
+	elseif weightKg <= 40 then
+		return "weight.reduced"
+	else
+		return "weight.very_reduced"
+	end
+end
+
+-- Icone grafiche (assets/icons/*.png, generate da tools/generate_icons.py).
+-- Per usarle nell'HUD: caricale in Roblox Studio (Asset Manager > Images),
+-- poi incolla qui gli ID come "rbxassetid://123456789". Vuoto = nascosta.
+Config.Icons = {
+	AssaultRifle = "", LightAssaultRifle = "", SMG = "", LMG = "",
+	HecateII = "", Pistol = "", CompactPistol = "", LightPistol = "",
+	Medikit = "", Food = "", Armor = "",
+}
+
+-- Armature: punti separati dalla salute. Assorbono una quota del danno
+-- e si deteriorano; i medikit NON le riparano.
+Config.ArmorTiers = {
+	None = { NameKey = "armor.none", WeightKg = 0, Points = 0, Absorb = 0 },
+	Ultralight = { NameKey = "armor.ultralight", WeightKg = 2, Points = 20, Absorb = 0.5 },
+	Light = { NameKey = "armor.light", WeightKg = 3, Points = 35, Absorb = 0.6 },
+	Medium = { NameKey = "armor.medium", WeightKg = 7, Points = 65, Absorb = 0.7 },
+	Heavy = { NameKey = "armor.heavy", WeightKg = 12, Points = 115, Absorb = 0.75 },
+}
+Config.ArmorOrder = { "None", "Ultralight", "Light", "Medium", "Heavy" }
+
+-- Armi ----------------------------------------------------------------------
+-- Sound.Id: campioni da fuoco reali, tipo Audio verificato via API Roblox. I WAV
+-- originali in assets/audio/ (tools/generate_sounds.py) vanno caricati
+-- in Asset Manager e i loro ID sostituiti qui per suoni definitivi.
+-- La precisione dipende dall'arma (Spread in gradi), non dalla classe.
+Config.Weapons = {
+	AssaultRifle = {
+		NameKey = "weapon.assault_rifle.name", Slot = "Primary", WeightKg = 4,
+		Damage = 13, HeadshotMultiplier = 1.6, Range = 500,
+		FireCooldown = 0.11, Automatic = true, Magazine = 30,
+		DefaultReserve = 120, MaxReserve = 240, ReloadSeconds = 2.0,
+		FalloffStart = 140, FalloffEnd = 320, MinDamageFactor = 0.55,
+		SpreadHip = 2.6, SpreadAim = 0.7, AimFov = 52, Scope = false,
+		AmmoWeightKg = 0.02, Model = { Length = 3.4, Accent = Color3.fromRGB(255, 70, 85) },
+		Sound = { Id = "rbxassetid://92011177452282", Volume = 0.95, Pitch = 1.0, RollOffMax = 320 },
+	},
+	LightAssaultRifle = {
+		NameKey = "weapon.light_assault_rifle.name", Slot = "Primary", WeightKg = 3.5,
+		Damage = 12, HeadshotMultiplier = 1.6, Range = 480,
+		FireCooldown = 0.12, Automatic = true, Magazine = 30,
+		DefaultReserve = 90, MaxReserve = 210, ReloadSeconds = 1.9,
+		FalloffStart = 130, FalloffEnd = 300, MinDamageFactor = 0.55,
+		SpreadHip = 2.4, SpreadAim = 0.65, AimFov = 52, Scope = false,
+		AmmoWeightKg = 0.02, Model = { Length = 3.1, Accent = Color3.fromRGB(255, 205, 80) },
+		Sound = { Id = "rbxassetid://92011177452282", Volume = 0.85, Pitch = 1.1, RollOffMax = 300 },
+	},
+	SMG = {
+		NameKey = "weapon.smg.name", Slot = "Primary", WeightKg = 3,
+		Damage = 10, HeadshotMultiplier = 1.5, Range = 320,
+		FireCooldown = 0.075, Automatic = true, Magazine = 32,
+		DefaultReserve = 128, MaxReserve = 256, ReloadSeconds = 1.7,
+		FalloffStart = 70, FalloffEnd = 180, MinDamageFactor = 0.45,
+		SpreadHip = 3.4, SpreadAim = 1.4, AimFov = 55, Scope = false,
+		AmmoWeightKg = 0.015, Model = { Length = 2.5, Accent = Color3.fromRGB(70, 230, 170) },
+		Sound = { Id = "rbxassetid://140374131796632", Volume = 0.6, Pitch = 1.2, RollOffMax = 220 },
+	},
+	LMG = {
+		NameKey = "weapon.lmg.name", Slot = "Primary", WeightKg = 9,
+		Damage = 12, HeadshotMultiplier = 1.5, Range = 520,
+		FireCooldown = 0.095, Automatic = true, Magazine = 75,
+		DefaultReserve = 225, MaxReserve = 450, ReloadSeconds = 3.8,
+		FalloffStart = 150, FalloffEnd = 340, MinDamageFactor = 0.6,
+		SpreadHip = 3.8, SpreadAim = 1.6, AimFov = 54, Scope = false,
+		AmmoWeightKg = 0.02, Model = { Length = 4.0, Accent = Color3.fromRGB(80, 160, 255) },
+		Sound = { Id = "rbxassetid://104958241297006", Volume = 1.0, Pitch = 0.8, RollOffMax = 340 },
+	},
+	HecateII = {
+		NameKey = "weapon.hecate.name", Slot = "Primary", WeightKg = 7,
+		Damage = 72, HeadshotMultiplier = 1.8, Range = 900,
+		FireCooldown = 1.45, Automatic = false, Magazine = 5,
+		DefaultReserve = 25, MaxReserve = 50, ReloadSeconds = 2.6,
+		FalloffStart = 350, FalloffEnd = 800, MinDamageFactor = 0.65,
+		SpreadHip = 4.5, SpreadAim = 0.05, AimFov = 32, Scope = true,
+		AmmoWeightKg = 0.05, Model = { Length = 6.2, Accent = Color3.fromRGB(170, 110, 255) },
+		Sound = { Id = "rbxassetid://6756664398", Volume = 1.3, Pitch = 0.85, RollOffMax = 650 },
+	},
+	Pistol = {
+		NameKey = "weapon.pistol.name", Slot = "Secondary", WeightKg = 2,
+		Damage = 16, HeadshotMultiplier = 1.7, Range = 300,
+		FireCooldown = 0.28, Automatic = false, Magazine = 12,
+		DefaultReserve = 48, MaxReserve = 96, ReloadSeconds = 1.4,
+		FalloffStart = 80, FalloffEnd = 200, MinDamageFactor = 0.5,
+		SpreadHip = 2.2, SpreadAim = 0.8, AimFov = 58, Scope = false,
+		AmmoWeightKg = 0.01, Model = { Length = 1.3, Accent = Color3.fromRGB(0, 229, 255) },
+		Sound = { Id = "rbxassetid://92011177452282", Volume = 0.9, Pitch = 1.2, RollOffMax = 240 },
+	},
+	CompactPistol = {
+		NameKey = "weapon.compact_pistol.name", Slot = "Secondary", WeightKg = 1.5,
+		Damage = 14, HeadshotMultiplier = 1.7, Range = 260,
+		FireCooldown = 0.24, Automatic = false, Magazine = 10,
+		DefaultReserve = 40, MaxReserve = 80, ReloadSeconds = 1.2,
+		FalloffStart = 65, FalloffEnd = 170, MinDamageFactor = 0.5,
+		SpreadHip = 2.5, SpreadAim = 1.0, AimFov = 58, Scope = false,
+		AmmoWeightKg = 0.01, Model = { Length = 1.1, Accent = Color3.fromRGB(170, 110, 255) },
+		Sound = { Id = "rbxassetid://140374131796632", Volume = 0.8, Pitch = 1.3, RollOffMax = 210 },
+	},
+	LightPistol = {
+		NameKey = "weapon.light_pistol.name", Slot = "Secondary", WeightKg = 1.5,
+		Damage = 13, HeadshotMultiplier = 1.6, Range = 260,
+		FireCooldown = 0.22, Automatic = false, Magazine = 12,
+		DefaultReserve = 48, MaxReserve = 96, ReloadSeconds = 1.15,
+		FalloffStart = 65, FalloffEnd = 170, MinDamageFactor = 0.5,
+		SpreadHip = 2.3, SpreadAim = 0.9, AimFov = 58, Scope = false,
+		AmmoWeightKg = 0.01, Model = { Length = 1.15, Accent = Color3.fromRGB(70, 230, 170) },
+		Sound = { Id = "rbxassetid://140374131796632", Volume = 0.75, Pitch = 1.4, RollOffMax = 200 },
+	},
+}
+Config.PrimaryOrder = { "AssaultRifle", "SMG", "LMG", "HecateII", "LightAssaultRifle" }
+Config.SecondaryOrder = { "Pistol", "CompactPistol", "LightPistol" }
+
+-- Oggetti consumabili --------------------------------------------------------
+-- Medikit = salute. Food = energia. Armor = protezione. Tre risorse distinte.
+Config.Items = {
+	Medikit = { NameKey = "hud.medikit", WeightKg = 1, Heal = 45, UseSeconds = 1.2, MaxCount = 5 },
+	Food = { NameKey = "hud.food", WeightKg = 0.5, Energy = 60, UseSeconds = 0.8, MaxCount = 6 },
+}
+
+-- Classi: configurazioni iniziali, non vincoli -------------------------------
+-- Stats (1-10) descrivono l'efficacia della configurazione iniziale,
+-- NON bonus innati: servono solo a comunicare il ruolo in UI.
+local function loadout(primary, secondary, armor, medikits, food, primaryReserve, secondaryReserve)
+	return {
+		Primary = primary, Secondary = secondary, ArmorTier = armor,
+		Medikits = medikits, Food = food,
+		PrimaryReserve = primaryReserve, SecondaryReserve = secondaryReserve,
+	}
+end
+
+Config.Classes = {
+	PlayerKiller = {
+		DisplayName = "Player Killer", Icon = "PK",
+		DescriptionKey = "class.player_killer.description",
+		Stats = { Attack = 9, Defense = 5, Mobility = 8, Accuracy = 6, Support = 2 },
+		Loadout = loadout("AssaultRifle", "Pistol", "Light", 1, 1, 120, 48),
+		Color = Color3.fromRGB(255, 70, 85),
+	},
+	Tank = {
+		DisplayName = "Tank", Icon = "TK",
+		DescriptionKey = "class.tank.description",
+		Stats = { Attack = 7, Defense = 10, Mobility = 3, Accuracy = 5, Support = 4 },
+		Loadout = loadout("LMG", "Pistol", "Heavy", 2, 1, 225, 48),
+		Color = Color3.fromRGB(80, 160, 255),
+	},
+	Sniper = {
+		DisplayName = "Sniper", Icon = "SN",
+		DescriptionKey = "class.sniper.description",
+		Stats = { Attack = 9, Defense = 3, Mobility = 5, Accuracy = 10, Support = 3 },
+		Loadout = loadout("HecateII", "CompactPistol", "Light", 1, 1, 25, 40),
+		Color = Color3.fromRGB(170, 110, 255),
+	},
+	Scout = {
+		DisplayName = "Scout", Icon = "SC",
+		DescriptionKey = "class.scout.description",
+		Stats = { Attack = 5, Defense = 2, Mobility = 10, Accuracy = 6, Support = 7 },
+		Loadout = loadout("SMG", "LightPistol", "Ultralight", 1, 1, 128, 48),
+		Color = Color3.fromRGB(70, 230, 170),
+	},
+	Support = {
+		DisplayName = "Support", Icon = "SU",
+		DescriptionKey = "class.support.description",
+		Stats = { Attack = 5, Defense = 6, Mobility = 5, Accuracy = 5, Support = 10 },
+		Loadout = loadout("LightAssaultRifle", "Pistol", "Medium", 3, 3, 90, 48),
+		Color = Color3.fromRGB(255, 205, 80),
+	},
+}
+Config.ClassOrder = { "PlayerKiller", "Tank", "Sniper", "Scout", "Support" }
+Config.DefaultClass = "Sniper"
+
+-- Peso totale di un loadout.
+-- weaponsState (opzionale): { [weaponId] = { Ammo = n, Reserve = n } }
+-- Se assente, usa caricatore pieno + riserve del loadout.
+function Config.GetLoadoutWeightKg(loadoutData, weaponsState)
+	local total = 0
+	local function addWeapon(weaponId, reserveFallback)
+		if not weaponId then
+			return
+		end
+		local weapon = Config.Weapons[weaponId]
+		if not weapon then
+			return
+		end
+		total = total + weapon.WeightKg
+		local state = weaponsState and weaponsState[weaponId]
+		local bullets = state and (state.Ammo + state.Reserve)
+			or (weapon.Magazine + (reserveFallback or weapon.DefaultReserve))
+		total = total + bullets * weapon.AmmoWeightKg
+	end
+	addWeapon(loadoutData.Primary, loadoutData.PrimaryReserve)
+	addWeapon(loadoutData.Secondary, loadoutData.SecondaryReserve)
+	local armor = Config.ArmorTiers[loadoutData.ArmorTier]
+	if armor then
+		total = total + armor.WeightKg
+	end
+	total = total + (loadoutData.Medikits or 0) * Config.Items.Medikit.WeightKg
+	total = total + (loadoutData.Food or 0) * Config.Items.Food.WeightKg
+	return total
+end
+
+return Config
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="3">
+        <Properties>
+          <string name="Name">Strings</string>
+          <string name="Source"><![CDATA[-- PROJECT BOB - file di risorse testuali (localizzazione)
+--
+-- TUTTI i testi visibili al giocatore vivono qui, separati dal codice.
+-- Lingua predefinita: inglese ("en"). L'italiano ("it") e gia incluso:
+-- per cambiare lingua basta Config.Language in Config.lua
+-- ("en", "it", oppure "auto" per usare la lingua del giocatore Roblox).
+--
+-- Per aggiungere una lingua: copia la tabella "en", rinominala con il
+-- codice lingua (es. "es", "pt", "de") e traduci i valori.
+-- I segnaposto come {name} vengono sostituiti a runtime.
+--
+-- Nota Roblox: un gioco pubblicato non puo leggere un file dal computer
+-- del giocatore, quindi questo file viaggia dentro la place come
+-- ModuleScript (con Rojo viene sincronizzato automaticamente).
+-- La copia per traduttori in formato CSV si genera con
+-- tools/export_localization_csv.py -> localization/strings.csv
+
+local Strings = {}
+
+Strings.DefaultLanguage = "en"
+Strings.Language = "en" -- impostata dal client in base a Config.Language
+
+Strings.Languages = {
+	en = {
+		["hud.health"] = "HEALTH",
+		["hud.stamina"] = "STAMINA",
+		["hud.speed"] = "SPEED {speed} / {max} stud/s",
+		["hud.weight"] = "Weight",
+		["hud.armor"] = "Armor",
+		["hud.medikit"] = "Medikit",
+		["hud.food"] = "Food",
+		["hud.reloading"] = "RELOADING...",
+		["hud.you"] = "YOU",
+		["hud.controls"] = "Click: shoot  |  Right click: aim  |  1/2: weapon  |  R: reload  |  Move: auto-accelerate  |  Q: dodge  |  H: medikit  |  G: food  |  C: loadout",
+		["hud.fire"] = "FIRE",
+		["hud.aim"] = "AIM",
+		["hud.dodge"] = "DODGE",
+		["hud.reload"] = "RELOAD",
+		["hud.empty_mag"] = "EMPTY MAG - R",
+		["hud.eliminated"] = "ELIMINATED  +{damage}",
+		["hud.headshot"] = "HEADSHOT  {damage}",
+
+		["weight.medium"] = "Medium",
+		
+
+		["class.player_killer.description"] = "Assault and close combat. Fast, deadly, lightly protected.",
+		["class.tank.description"] = "Resistance and territory control. Heavy gear, slow movement.",
+		["class.sniper.description"] = "Long-range elimination. Precision from the rifle, not from innate bonuses.",
+		["class.scout.description"] = "Recon and mobility. Fastest setup, minimal protection.",
+		["class.support.description"] = "Squad assistance and survival. More healing and shared resources.",
+
+		["weapon.hecate.tooltip"] = "Precision rifle - hold right click to aim",
+		["target.name"] = "Practice Target",
+
+		["banner.duel"] = "DUEL",
+		["banner.versus"] = "{a}  vs  {b}",
+		["banner.get_ready"] = "Get ready...",
+		["banner.go"] = "GO!",
+		["banner.first_to"] = "First to {rounds} rounds wins the Duel",
+		["banner.round_to"] = "ROUND TO {name}",
+		["banner.score"] = "{a} - {b}",
+		["banner.draw"] = "DRAW",
+		["banner.no_points"] = "No points awarded",
+		["banner.victory"] = "{name} WINS",
+		["banner.returning_lobby"] = "Returning to lobby...",
+		["banner.title"] = "PROJECT BOB",
+		["banner.waiting"] = "Waiting for 2 players for the Duel - train at the range meanwhile",
+		["banner.welcome"] = "Pick a class and train at the range: the Duel starts with 2 players",
+		["hud.armor_points"] = "ARMOR",
+		["hud.primary"] = "PRIMARY",
+		["hud.secondary"] = "SECONDARY",
+		["hud.customize"] = "CUSTOMIZE LOADOUT [C]",
+		["hud.apply"] = "APPLY",
+		["hud.close"] = "CLOSE",
+		["hud.none"] = "None",
+		["hud.capacity"] = "Capacity",
+		["hud.loadout"] = "LOADOUT",
+		["hud.stats"] = "ATK {attack}  DEF {defense}  MOB {mobility}  ACC {accuracy}  SUP {support}",
+		["hud.preset_note"] = "Preset stats describe the starting gear, not innate bonuses.",
+		["hud.over_capacity"] = "OVER CAPACITY",
+		["hud.reserve_ammo"] = "Primary reserve ammo",
+		["loot.pickup"] = "Pick up",
+		["loot.medikit"] = "Medikit x{count}",
+		["loot.food"] = "Food x{count}",
+		["weight.maximum"] = "Maximum",
+		["weight.high"] = "High",
+		["weight.reduced"] = "Reduced",
+		["weight.very_reduced"] = "Very reduced",
+		["armor.none"] = "No armor",
+		["armor.ultralight"] = "Ultralight armor",
+		["armor.light"] = "Light armor",
+		["armor.medium"] = "Medium armor",
+		["armor.heavy"] = "Heavy armor",
+		["weapon.assault_rifle.name"] = "Assault Rifle",
+		["weapon.light_assault_rifle.name"] = "Light Assault Rifle",
+		["weapon.smg.name"] = "Compact SMG",
+		["weapon.lmg.name"] = "Light Machine Gun",
+		["weapon.hecate.name"] = "Hecate II",
+		["weapon.pistol.name"] = "Pistol",
+		["weapon.compact_pistol.name"] = "Compact Pistol",
+		["weapon.light_pistol.name"] = "Light Pistol",
+		["weapon.tooltip"] = "Hold right click to aim - 1/2 to switch weapon",
+	},
+	it = {
+		["hud.health"] = "SALUTE",
+		["hud.stamina"] = "STAMINA",
+		["hud.speed"] = "VELOCITA {speed} / {max} stud/s",
+		["hud.weight"] = "Peso",
+		["hud.armor"] = "Armatura",
+		["hud.medikit"] = "Medikit",
+		["hud.food"] = "Cibo",
+		["hud.reloading"] = "RICARICA...",
+		["hud.you"] = "TU",
+		["hud.controls"] = "Click: spara  |  Tasto destro: mira  |  1/2: arma  |  R: ricarica  |  Muoviti: accelerazione automatica  |  Q: schivata  |  H: medikit  |  G: cibo  |  C: equipaggiamento",
+		["hud.fire"] = "FUOCO",
+		["hud.aim"] = "MIRA",
+		["hud.dodge"] = "SCHIVA",
+		["hud.reload"] = "RICARICA",
+		["hud.empty_mag"] = "CARICATORE VUOTO - R",
+		["hud.eliminated"] = "ELIMINATO  +{damage}",
+		["hud.headshot"] = "HEADSHOT  {damage}",
+
+		["weight.medium"] = "Media",
+		
+
+		["class.player_killer.description"] = "Assalto e combattimento ravvicinato. Veloce, letale, poco protetto.",
+		["class.tank.description"] = "Resistenza e controllo del territorio. Equipaggiamento pesante, lento.",
+		["class.sniper.description"] = "Eliminazione a lunga distanza. La precisione viene dal fucile, non da bonus innati.",
+		["class.scout.description"] = "Ricognizione e mobilita. Configurazione piu veloce, protezione minima.",
+		["class.support.description"] = "Assistenza e sopravvivenza della squadra. Piu cure e risorse condivisibili.",
+
+		["weapon.hecate.tooltip"] = "Fucile di precisione - tasto destro per mirare",
+		["target.name"] = "Bersaglio",
+
+		["banner.duel"] = "DUEL",
+		["banner.versus"] = "{a}  vs  {b}",
+		["banner.get_ready"] = "Preparati...",
+		["banner.go"] = "VIA!",
+		["banner.first_to"] = "Primo a {rounds} round vince il Duel",
+		["banner.round_to"] = "ROUND A {name}",
+		["banner.score"] = "{a} - {b}",
+		["banner.draw"] = "PAREGGIO",
+		["banner.no_points"] = "Nessun punto assegnato",
+		["banner.victory"] = "VITTORIA DI {name}",
+		["banner.returning_lobby"] = "Torno in lobby...",
+		["banner.title"] = "PROJECT BOB",
+		["banner.waiting"] = "In attesa di 2 giocatori per il Duel - intanto allenati al poligono",
+		["banner.welcome"] = "Scegli una classe, allenati al poligono: il Duel parte con 2 giocatori",
+		["hud.armor_points"] = "ARMATURA",
+		["hud.primary"] = "PRIMARIA",
+		["hud.secondary"] = "SECONDARIA",
+		["hud.customize"] = "PERSONALIZZA [C]",
+		["hud.apply"] = "APPLICA",
+		["hud.close"] = "CHIUDI",
+		["hud.none"] = "Nessuna",
+		["hud.capacity"] = "Capacita",
+		["hud.loadout"] = "EQUIPAGGIAMENTO",
+		["hud.stats"] = "ATT {attack}  DIF {defense}  MOB {mobility}  PRE {accuracy}  SUP {support}",
+		["hud.preset_note"] = "Le statistiche descrivono l'equipaggiamento iniziale, non bonus innati.",
+		["hud.over_capacity"] = "OLTRE LA CAPACITA",
+		["hud.reserve_ammo"] = "Munizioni riserva primaria",
+		["loot.pickup"] = "Raccogli",
+		["loot.medikit"] = "Medikit x{count}",
+		["loot.food"] = "Cibo x{count}",
+		["weight.maximum"] = "Massima",
+		["weight.high"] = "Elevata",
+		["weight.reduced"] = "Ridotta",
+		["weight.very_reduced"] = "Molto ridotta",
+		["armor.none"] = "Nessuna armatura",
+		["armor.ultralight"] = "Armatura ultraleggera",
+		["armor.light"] = "Armatura leggera",
+		["armor.medium"] = "Armatura media",
+		["armor.heavy"] = "Armatura pesante",
+		["weapon.assault_rifle.name"] = "Fucile d'assalto",
+		["weapon.light_assault_rifle.name"] = "Fucile d'assalto leggero",
+		["weapon.smg.name"] = "SMG compatta",
+		["weapon.lmg.name"] = "Mitragliatrice leggera",
+		["weapon.hecate.name"] = "Hecate II",
+		["weapon.pistol.name"] = "Pistola",
+		["weapon.compact_pistol.name"] = "Pistola compatta",
+		["weapon.light_pistol.name"] = "Pistola leggera",
+		["weapon.tooltip"] = "Tasto destro per mirare - 1/2 per cambiare arma",
+	},
+}
+
+-- Restituisce il testo per la chiave nella lingua attiva.
+-- Se la chiave non esiste, restituisce la chiave stessa: cosi il server
+-- puo inviare anche testi letterali (numeri del countdown, nomi).
+function Strings.T(key, params)
+	if typeof(key) ~= "string" then
+		return ""
+	end
+	local language = Strings.Languages[Strings.Language]
+	local fallback = Strings.Languages[Strings.DefaultLanguage]
+	local text = (language and language[key]) or (fallback and fallback[key]) or key
+	if params then
+		text = string.gsub(text, "{(%w+)}", function(name)
+			local value = params[name]
+			return value ~= nil and tostring(value) or ("{" .. name .. "}")
+		end)
+	end
+	return text
+end
+
+return Strings
+]]></string>
+        </Properties>
+      </Item>
+    </Item>
+  </Item>
+  <Item class="ServerScriptService" referent="4">
+    <Properties>
+      <string name="Name">ServerScriptService</string>
+    </Properties>
+    <Item class="Folder" referent="5">
+      <Properties>
+        <string name="Name">BOB</string>
+      </Properties>
+      <Item class="ModuleScript" referent="6">
+        <Properties>
+          <string name="Name">Arena</string>
+          <string name="Source"><![CDATA[-- ISOLA BOB: grande isola battle royale costruita da codice (~1400 stud).
+-- Ambienti naturali enormi, niente neon: DESERT a nord, GRASSLAND a
+-- ovest, FIELDS a est, FOREST a sud-est, MOUNTAINS innevate a sud,
+-- fiume con IRON BRIDGE rosso e RUINED CITY al centro con torre alta.
+-- Lobby + poligono di tiro separati, lontano dall'isola (z = 1500).
+
+local Lighting = game:GetService("Lighting")
+local Workspace = game:GetService("Workspace")
+
+local Arena = {}
+
+-- Palette naturale -----------------------------------------------------------
+local OCEAN = Color3.fromRGB(28, 92, 128)
+local SAND = Color3.fromRGB(214, 188, 138)
+local SAND_DARK = Color3.fromRGB(192, 164, 112)
+local GRASS = Color3.fromRGB(112, 150, 74)
+local GRASS_DARK = Color3.fromRGB(88, 128, 58)
+local FIELD = Color3.fromRGB(168, 158, 74)
+local CROP = Color3.fromRGB(196, 176, 72)
+local FOREST_FLOOR = Color3.fromRGB(66, 102, 52)
+local PINE = Color3.fromRGB(42, 92, 48)
+local PINE_DARK = Color3.fromRGB(32, 74, 40)
+local TRUNK = Color3.fromRGB(96, 68, 44)
+local ROCK = Color3.fromRGB(122, 116, 108)
+local ROCK_DARK = Color3.fromRGB(94, 90, 86)
+local SNOW = Color3.fromRGB(240, 244, 248)
+local CONCRETE = Color3.fromRGB(138, 136, 130)
+local ASPHALT = Color3.fromRGB(62, 62, 66)
+local BUILDING = Color3.fromRGB(150, 142, 132)
+local BUILDING2 = Color3.fromRGB(126, 120, 112)
+local WINDOW = Color3.fromRGB(38, 44, 52)
+local RUST = Color3.fromRGB(150, 64, 48)
+local BRIDGE_RED = Color3.fromRGB(168, 44, 36)
+local RIVER = Color3.fromRGB(42, 112, 152)
+local CACTUS = Color3.fromRGB(64, 128, 70)
+local WOOD = Color3.fromRGB(140, 104, 70)
+local ROOF = Color3.fromRGB(128, 70, 52)
+local WHITE = Color3.fromRGB(245, 245, 240)
+local SIGN_BG = Color3.fromRGB(52, 48, 42)
+
+local rng = Random.new(20261226)
+
+local function rand(min, max)
+	return min + rng:NextNumber() * (max - min)
+end
+
+-- Helper di costruzione ------------------------------------------------------
+local function part(parent, name, size, cframe, color, material, shape)
+	local p = Instance.new("Part")
+	p.Name = name
+	p.Size = size
+	p.CFrame = cframe
+	p.Color = color
+	p.Material = material or Enum.Material.SmoothPlastic
+	p.Shape = shape or Enum.PartType.Block
+	p.Anchored = true
+	p.CanCollide = true
+	p.TopSurface = Enum.SurfaceType.Smooth
+	p.BottomSurface = Enum.SurfaceType.Smooth
+	p.Parent = parent
+	return p
+end
+
+local function box(parent, name, x, y, z, sx, sy, sz, color, material, yaw)
+	return part(parent, name, Vector3.new(sx, sy, sz),
+		CFrame.new(x, y, z) * CFrame.Angles(0, math.rad(yaw or 0), 0),
+		color, material)
+end
+
+-- Disco piatto (cilindro ruotato): suolo di zona.
+local function disc(parent, name, x, topY, z, diameter, thickness, color, material)
+	return part(parent, name, Vector3.new(thickness, diameter, diameter),
+		CFrame.new(x, topY - thickness / 2, z)
+			* CFrame.Angles(0, 0, math.rad(90)),
+		color, material, Enum.PartType.Cylinder)
+end
+
+-- Cilindro verticale (tronchi, cactus, torre): asse Roblox = X, ruota 90.
+local function vcyl(parent, name, x, y, z, diameter, height, color, material)
+	return part(parent, name, Vector3.new(height, diameter, diameter),
+		CFrame.new(x, y, z) * CFrame.Angles(0, 0, math.rad(90)),
+		color, material, Enum.PartType.Cylinder)
+end
+
+-- Collina/duna/montagna: sfera schiacciata interrata.
+local function hill(parent, name, x, z, radius, height, color, material)
+	return part(parent, name,
+		Vector3.new(radius * 2, height * 2, radius * 2),
+		CFrame.new(x, 0, z), color, material, Enum.PartType.Ball)
+end
+
+local function wedge(parent, name, size, cframe, color, material)
+	local p = Instance.new("WedgePart")
+	p.Name = name
+	p.Size = size
+	p.CFrame = cframe
+	p.Color = color
+	p.Material = material or Enum.Material.SmoothPlastic
+	p.Anchored = true
+	p.CanCollide = true
+	p.TopSurface = Enum.SurfaceType.Smooth
+	p.BottomSurface = Enum.SurfaceType.Smooth
+	p.Parent = parent
+	return p
+end
+
+local function sign(parent, text, x, y, z, width, yaw)
+	local board = box(parent, "Sign_" .. text, x, y, z, width, width * 0.22, 1,
+		SIGN_BG, Enum.Material.Wood, yaw or 0)
+	for _, face in ipairs({ Enum.NormalId.Front, Enum.NormalId.Back }) do
+		local gui = Instance.new("SurfaceGui")
+		gui.Face = face
+		gui.Parent = board
+		local label = Instance.new("TextLabel")
+		label.Size = UDim2.fromScale(1, 1)
+		label.BackgroundTransparency = 1
+		label.Font = Enum.Font.GothamBlack
+		label.TextScaled = true
+		label.TextColor3 = WHITE
+		label.Text = text
+		label.Parent = gui
+	end
+	box(parent, "SignPost", x, y / 2, z, 1.2, y, 1.2, TRUNK, Enum.Material.Wood)
+	return board
+end
+
+local function rock(parent, x, z, scale)
+	local r = part(parent, "Rock",
+		Vector3.new(scale * rand(1.4, 2.2), scale * rand(0.9, 1.6),
+			scale * rand(1.4, 2.2)),
+		CFrame.new(x, scale * 0.3, z)
+			* CFrame.Angles(rand(-0.3, 0.3), rand(0, 6.28), rand(-0.3, 0.3)),
+		rng:NextNumber() < 0.5 and ROCK or ROCK_DARK, Enum.Material.Rock,
+		Enum.PartType.Ball)
+	return r
+end
+
+local houseSpots = {}
+local function nearHouse(x, z)
+	for _, spot in ipairs(houseSpots) do
+		local dx, dz = x - spot[1], z - spot[2]
+		if dx * dx + dz * dz < 34 * 34 then
+			return true
+		end
+	end
+	return false
+end
+
+local function pineTree(parent, x, z, scale)
+	if nearHouse(x, z) then return end
+	scale = scale or 1
+	vcyl(parent, "Trunk", x, 6 * scale, z, 2 * scale, 12 * scale,
+		TRUNK, Enum.Material.Wood)
+	for i = 0, 3 do
+		local diameter = (17 - i * 3.6) * scale
+		disc(parent, "PineTier", x, (15 + i * 4.6) * scale, z,
+			diameter, 5.2 * scale,
+			i % 2 == 0 and PINE or PINE_DARK, Enum.Material.Grass)
+	end
+	vcyl(parent, "PineTip", x, 31 * scale, z, 1.6 * scale, 5 * scale,
+		PINE_DARK, Enum.Material.Grass)
+end
+
+local function leafTree(parent, x, z, scale)
+	if nearHouse(x, z) then return end
+	scale = scale or 1
+	vcyl(parent, "Trunk", x, 6.5 * scale, z, 2.4 * scale, 13 * scale,
+		TRUNK, Enum.Material.Wood)
+	for i = 1, 3 do
+		local angle = i * 2.1
+		local branch = box(parent, "Branch",
+			x + math.cos(angle) * 3 * scale, 12.5 * scale,
+			z + math.sin(angle) * 3 * scale,
+			7 * scale, 1.1 * scale, 1.1 * scale,
+			TRUNK, Enum.Material.Wood, -math.deg(angle))
+		branch.CFrame = branch.CFrame * CFrame.Angles(0, 0, math.rad(28))
+	end
+	for i = 1, 4 do
+		local r = rand(4.5, 6.5) * scale
+		part(parent, "Canopy", Vector3.new(r * 2, r * 1.5, r * 2),
+			CFrame.new(x + rand(-4, 4) * scale, (16 + i * 1.6) * scale,
+				z + rand(-4, 4) * scale),
+			rng:NextNumber() < 0.5 and GRASS_DARK or PINE,
+			Enum.Material.Grass, Enum.PartType.Ball)
+	end
+end
+
+local function cactus(parent, x, z)
+	local h = rand(9, 15)
+	vcyl(parent, "Cactus", x, h / 2, z, 2.4, h,
+		CACTUS, Enum.Material.SmoothPlastic)
+	for _, side in ipairs({ -1, 1 }) do
+		vcyl(parent, "CactusArm", x + side * 2.6, h * 0.62, z,
+			1.6, h * 0.4, CACTUS, Enum.Material.SmoothPlastic)
+		box(parent, "CactusElbow", x + side * 1.4, h * 0.45, z,
+			2.8, 1.6, 1.6, CACTUS)
+	end
+end
+
+local function ruinedBuilding(parent, x, z, w, d, h, yaw)
+	local color = rng:NextNumber() < 0.5 and BUILDING or BUILDING2
+	local body = box(parent, "RuinedBuilding", x, h / 2, z, w, h, d,
+		color, Enum.Material.Concrete, yaw)
+	-- Tetto crollato inclinato
+	box(parent, "BrokenRoof", x, h + 1, z, w * 0.9, 1.5, d * 0.7,
+		ROCK_DARK, Enum.Material.Concrete, yaw + rand(-6, 6))
+	-- Finestre scure su due facciate
+	local rows = math.max(2, math.floor(h / 12))
+	local cols = math.max(2, math.floor(w / 10))
+	for r = 1, rows do
+		for c = 1, cols do
+			if rng:NextNumber() < 0.75 then
+				local lx = -w / 2 + (c - 0.5) * (w / cols)
+				local ly = 6 + (r - 1) * 12
+				local cf = CFrame.new(x, 0, z)
+					* CFrame.Angles(0, math.rad(yaw), 0)
+					* CFrame.new(lx, ly, -d / 2 - 0.15)
+				local win = part(parent, "Window",
+					Vector3.new(4, 6, 0.3), cf, WINDOW,
+					Enum.Material.Glass)
+				win.CanCollide = false
+			end
+		end
+	end
+	-- Macerie alla base
+	for _ = 1, 4 do
+		rock(parent, x + rand(-w / 2 - 6, w / 2 + 6),
+			z + rand(-d / 2 - 6, d / 2 + 6), rand(1.5, 3.5))
+	end
+	return body
+end
+
+local function house(parent, x, z, yaw)
+	table.insert(houseSpots, { x, z })
+	box(parent, "House", x, 7, z, 26, 14, 20, Color3.fromRGB(196, 178, 150),
+		Enum.Material.Wood, yaw)
+	local roofCf = CFrame.new(x, 19, z) * CFrame.Angles(0, math.rad(yaw), 0)
+	wedge(parent, "RoofA", Vector3.new(28, 10, 11),
+		roofCf * CFrame.new(0, 0, -5.5), ROOF, Enum.Material.Wood)
+	wedge(parent, "RoofB", Vector3.new(28, 10, 11),
+		roofCf * CFrame.new(0, 0, 5.5) * CFrame.Angles(0, math.rad(180), 0),
+		ROOF, Enum.Material.Wood)
+	box(parent, "RoofRidge", x, 24.2, z, 28.5, 0.8, 1.6,
+		ROCK_DARK, Enum.Material.Wood, yaw)
+	local doorCf = CFrame.new(x, 0, z) * CFrame.Angles(0, math.rad(yaw), 0)
+		* CFrame.new(0, 5, -10.2)
+	part(parent, "Door", Vector3.new(5, 10, 0.4), doorCf, TRUNK,
+		Enum.Material.Wood)
+end
+
+local function wreckedCar(parent, x, z, yaw)
+	local colors = { RUST, Color3.fromRGB(90, 110, 130),
+		Color3.fromRGB(120, 120, 116), Color3.fromRGB(96, 84, 70) }
+	local color = colors[rng:NextInteger(1, #colors)]
+	box(parent, "CarBody", x, 2.2, z, 6, 2.6, 13, color, Enum.Material.Metal, yaw)
+	box(parent, "CarCabin", x, 4.6, z, 5.4, 2.4, 6.5, WINDOW,
+		Enum.Material.Glass, yaw)
+	for _, dx in ipairs({ -2.8, 2.8 }) do
+		for _, dz in ipairs({ -4.2, 4.2 }) do
+			local cf = CFrame.new(x, 0, z) * CFrame.Angles(0, math.rad(yaw), 0)
+				* CFrame.new(dx, 1.4, dz) * CFrame.Angles(0, 0, math.rad(90))
+			part(parent, "Wheel", Vector3.new(1.2, 2.8, 2.8), cf,
+				Color3.fromRGB(30, 30, 32), Enum.Material.Rubber,
+				Enum.PartType.Cylinder)
+		end
+	end
+end
+
+local function setupLighting()
+	Lighting.ClockTime = 16.8
+	Lighting.Brightness = 2.2
+	Lighting.FogColor = Color3.fromRGB(196, 214, 226)
+	Lighting.FogStart = 500
+	Lighting.FogEnd = 2200
+	Lighting.Ambient = Color3.fromRGB(120, 126, 130)
+	Lighting.OutdoorAmbient = Color3.fromRGB(150, 156, 158)
+	for _, child in ipairs(Lighting:GetChildren()) do
+		if child:IsA("BloomEffect") or child:IsA("Atmosphere") then
+			child:Destroy()
+		end
+	end
+	local atmosphere = Instance.new("Atmosphere")
+	atmosphere.Name = "BOBAtmosphere"
+	atmosphere.Density = 0.25
+	atmosphere.Offset = 0.4
+	atmosphere.Color = Color3.fromRGB(210, 224, 234)
+	atmosphere.Decay = Color3.fromRGB(120, 140, 160)
+	atmosphere.Parent = Lighting
+end
+
+function Arena.Build()
+	setupLighting()
+
+	local old = Workspace:FindFirstChild("BOBWorld")
+	if old then
+		old:Destroy()
+	end
+	local baseplate = Workspace:FindFirstChild("Baseplate")
+	if baseplate then
+		baseplate:Destroy()
+	end
+	for _, child in ipairs(Workspace:GetChildren()) do
+		if child:IsA("SpawnLocation") then
+			child:Destroy()
+		end
+	end
+
+	local world = Instance.new("Folder")
+	world.Name = "BOBWorld"
+	world.Parent = Workspace
+
+	-- Oceano e base dell'isola (~1400 stud di diametro) --------------------
+	local ocean = box(world, "Ocean", 0, -5, 0, 4200, 2, 4200,
+		OCEAN, Enum.Material.Glass)
+	ocean.Transparency = 0.15
+	ocean.CanCollide = false
+	disc(world, "IslandBase", 0, 0, 0, 1400, 10, SAND, Enum.Material.Sand)
+	disc(world, "IslandShelf", 0, -1.5, 0, 1520, 6, SAND_DARK,
+		Enum.Material.Sand)
+
+	-- Suoli di zona (dischi sovrapposti a quote sfalsate di 0.18: niente
+	-- superfici complanari, altrimenti ai confini si vede flicker) ---------
+	disc(world, "DesertGround", 0, 0.60, -430, 820, 2, SAND, Enum.Material.Sand)
+	disc(world, "GrasslandGround", -430, 0.78, 60, 760, 2, GRASS,
+		Enum.Material.Grass)
+	disc(world, "FieldsGround", 440, 0.96, -40, 720, 2, FIELD,
+		Enum.Material.Grass)
+	disc(world, "ForestGround", 330, 1.14, 400, 680, 2, FOREST_FLOOR,
+		Enum.Material.Grass)
+	disc(world, "MountainsGround", -160, 1.32, 480, 760, 2,
+		Color3.fromRGB(116, 108, 96), Enum.Material.Rock)
+
+	-- DESERT (nord) ----------------------------------------------------------
+	for _ = 1, 26 do
+		local x, z = rand(-480, 480), rand(-640, -240)
+		if x * x + z * z < 650 * 650 then
+			hill(world, "Dune", x, z, rand(50, 110), rand(8, 20),
+				rng:NextNumber() < 0.5 and SAND or SAND_DARK,
+				Enum.Material.Sand)
+		end
+	end
+	-- Formazioni rocciose con grotte (archi di roccia)
+	for _, spot in ipairs({ { -260, -470 }, { 40, -540 }, { 300, -430 } }) do
+		local x, z = spot[1], spot[2]
+		hill(world, "RockFormation", x, z, 70, 46, ROCK, Enum.Material.Rock)
+		hill(world, "RockFormation", x + 55, z + 20, 48, 32, ROCK_DARK,
+			Enum.Material.Rock)
+		box(world, "CaveMouth", x, 9, z + 62, 26, 18, 6,
+			Color3.fromRGB(28, 24, 20), Enum.Material.Rock)
+	end
+	for _ = 1, 40 do
+		local x, z = rand(-560, 560), rand(-660, -230)
+		if x * x + z * z < 660 * 660 then
+			cactus(world, x, z)
+		end
+	end
+	for _ = 1, 30 do
+		rock(world, rand(-580, 580), rand(-660, -230), rand(2, 6))
+	end
+	sign(world, "DESERT", 0, 16, -300, 70, 0)
+
+	-- GRASSLAND (ovest) ------------------------------------------------------
+	for _ = 1, 18 do
+		hill(world, "GrassHill", rand(-640, -260), rand(-220, 340),
+			rand(60, 120), rand(10, 24),
+			rng:NextNumber() < 0.5 and GRASS or GRASS_DARK,
+			Enum.Material.Grass)
+	end
+	for _ = 1, 34 do
+		local x, z = rand(-650, -250), rand(-260, 380)
+		if x * x + z * z < 670 * 670 then
+			leafTree(world, x, z, rand(0.9, 1.5))
+		end
+	end
+	for _ = 1, 22 do
+		rock(world, rand(-650, -260), rand(-260, 380), rand(2, 5))
+	end
+	sign(world, "GRASSLAND", -360, 16, 40, 84, 90)
+
+	-- FIELDS (est) -----------------------------------------------------------
+	for row = 0, 9 do
+		local z = -210 + row * 34
+		for x = 300, 600, 26 do
+			if rng:NextNumber() < 0.85 then
+				box(world, "CropRow", x + rand(-3, 3), 0.9, z, 20, 1.8, 7,
+					row % 2 == 0 and CROP or GRASS_DARK, Enum.Material.Grass,
+					rand(-4, 4))
+			end
+		end
+	end
+	house(world, 420, -260, 12)
+	house(world, 520, -190, -18)
+	house(world, 470, 150, 30)
+	house(world, 590, 60, -8)
+	for _ = 1, 16 do
+		local x, z = rand(300, 620), rand(-240, 220)
+		part(world, "HayBale", Vector3.new(7, 9, 9),
+			CFrame.new(x, 4.5, z) * CFrame.Angles(0, rand(0, 6.28), math.rad(90)),
+			CROP, Enum.Material.Grass, Enum.PartType.Cylinder)
+	end
+	for _ = 1, 18 do
+		leafTree(world, rand(280, 640), rand(-280, 260), rand(0.9, 1.4))
+	end
+	sign(world, "FIELDS", 380, 16, -60, 64, -90)
+
+	-- FOREST (sud-est): 120 pini ---------------------------------------------
+	for _ = 1, 120 do
+		local x, z = rand(120, 640), rand(230, 640)
+		if x * x + z * z < 670 * 670 then
+			pineTree(world, x, z, rand(0.9, 1.7))
+		end
+	end
+	for _ = 1, 20 do
+		rock(world, rand(140, 620), rand(250, 620), rand(2, 5))
+	end
+	sign(world, "FOREST", 300, 16, 330, 64, 35)
+
+	-- MOUNTAINS (sud): grandi cime innevate ----------------------------------
+	local peaks = {
+		{ -520, 430, 150, 95 }, { -350, 540, 180, 130 }, { -140, 590, 200, 150 },
+		{ 60, 600, 170, 120 }, { -460, 300, 120, 75 }, { -240, 420, 140, 95 },
+		{ -40, 480, 130, 85 },
+	}
+	for _, peak in ipairs(peaks) do
+		local x, z, r, h = peak[1], peak[2], peak[3], peak[4]
+		hill(world, "Mountain", x, z, r, h, ROCK_DARK, Enum.Material.Rock)
+		hill(world, "MountainMid", x + r * 0.25, z - r * 0.2, r * 0.62,
+			h * 0.78, ROCK, Enum.Material.Rock)
+		-- Calotta innevata
+		part(world, "SnowCap", Vector3.new(r * 0.85, h * 0.55, r * 0.85),
+			CFrame.new(x, h * 0.72, z), SNOW, Enum.Material.Snow,
+			Enum.PartType.Ball)
+	end
+	for _ = 1, 46 do
+		local x, z = rand(-640, 160), rand(280, 640)
+		if x * x + z * z < 670 * 670 then
+			pineTree(world, x, z, rand(0.8, 1.3))
+		end
+	end
+	sign(world, "MOUNTAINS", -220, 16, 330, 84, -25)
+
+	-- Fiume dal centro verso sud + IRON BRIDGE rosso -------------------------
+	local riverPoints = {
+		{ 0, 190 }, { 18, 280 }, { 42, 370 }, { 38, 460 },
+		{ 58, 550 }, { 70, 660 },
+	}
+	for i = 1, #riverPoints - 1 do
+		local a, b = riverPoints[i], riverPoints[i + 1]
+		local mx, mz = (a[1] + b[1]) / 2, (a[2] + b[2]) / 2
+		local dx, dz = b[1] - a[1], b[2] - a[2]
+		local length = math.sqrt(dx * dx + dz * dz) + 30
+		local yaw = math.deg(math.atan2(dx, dz))
+		local seg = box(world, "River", mx, 0.9, mz, 38, 1.2, length,
+			RIVER, Enum.Material.Glass, yaw)
+		seg.Transparency = 0.25
+		seg.CanCollide = false
+		box(world, "RiverBank", mx, 0.55, mz, 48, 1, length,
+			SAND_DARK, Enum.Material.Sand, yaw)
+	end
+	-- Ponte di ferro rosso a z = 430, attraversa il fiume in direzione EW
+	local bridgeZ, bridgeX, deckY = 430, 40, 11
+	box(world, "BridgeDeck", bridgeX, deckY, bridgeZ, 150, 2.5, 18,
+		BRIDGE_RED, Enum.Material.Metal)
+	for _, side in ipairs({ -8.2, 8.2 }) do
+		box(world, "BridgeRail", bridgeX, deckY + 4.5, bridgeZ + side,
+			150, 1, 1, BRIDGE_RED, Enum.Material.Metal)
+		for x = -70, 70, 14 do
+			box(world, "BridgePost", bridgeX + x, deckY + 2.4,
+				bridgeZ + side, 1, 4.8, 1, BRIDGE_RED, Enum.Material.Metal)
+		end
+		-- Arco a segmenti sopra l'impalcato
+		for i = 0, 11 do
+			local t1 = i / 12
+			local t2 = (i + 1) / 12
+			local x1 = -66 + t1 * 132
+			local x2 = -66 + t2 * 132
+			local y1 = deckY + 2 + math.sin(t1 * math.pi) * 26
+			local y2 = deckY + 2 + math.sin(t2 * math.pi) * 26
+			local mx, my = bridgeX + (x1 + x2) / 2, (y1 + y2) / 2
+			local segLen = math.sqrt((x2 - x1) ^ 2 + (y2 - y1) ^ 2) + 1
+			local pitch = math.deg(math.atan2(y2 - y1, x2 - x1))
+			part(world, "BridgeArch", Vector3.new(segLen, 2.2, 2.2),
+				CFrame.new(mx, my, bridgeZ + side)
+					* CFrame.Angles(0, 0, math.rad(pitch)),
+				BRIDGE_RED, Enum.Material.Metal)
+		end
+	end
+	for _, px in ipairs({ -52, 52 }) do
+		box(world, "BridgePier", bridgeX + px, deckY / 2, bridgeZ,
+			8, deckY, 14, CONCRETE, Enum.Material.Concrete)
+	end
+	wedge(world, "BridgeRampW", Vector3.new(16, deckY, 44),
+		CFrame.new(bridgeX - 97, deckY / 2, bridgeZ)
+			* CFrame.Angles(0, math.rad(-90), 0),
+		BRIDGE_RED, Enum.Material.Metal)
+	wedge(world, "BridgeRampE", Vector3.new(16, deckY, 44),
+		CFrame.new(bridgeX + 97, deckY / 2, bridgeZ)
+			* CFrame.Angles(0, math.rad(90), 0),
+		BRIDGE_RED, Enum.Material.Metal)
+	sign(world, "IRON BRIDGE", bridgeX - 120, 16, bridgeZ - 26, 76, 0)
+
+	-- RUINED CITY (centro, disco ~470) ---------------------------------------
+	disc(world, "CityGround", 0, 1.50, 0, 470, 2.2, CONCRETE,
+		Enum.Material.Concrete)
+	box(world, "RoadEW", 0, 1.68, 0, 470, 0.3, 34, ASPHALT,
+		Enum.Material.Asphalt)
+	box(world, "RoadNS", 0, 1.80, 0, 34, 0.3, 470, ASPHALT,
+		Enum.Material.Asphalt)
+	for x = -220, 220, 28 do
+		if math.abs(x) > 24 then
+			box(world, "RoadLine", x, 1.90, 0, 12, 0.1, 1.4, WHITE)
+		end
+	end
+	for z = -220, 220, 28 do
+		if math.abs(z) > 24 then
+			box(world, "RoadLine", 0, 2.02, z, 1.4, 0.1, 12, WHITE)
+		end
+	end
+	-- Piazza circolare centrale
+	disc(world, "Plaza", 0, 2.05, 0, 150, 1.2, Color3.fromRGB(158, 152, 142),
+		Enum.Material.Concrete)
+	disc(world, "PlazaRing", 0, 2.30, 0, 96, 1.2, Color3.fromRGB(120, 114, 104),
+		Enum.Material.Concrete)
+
+	-- Torre centrale alta ~220 stud
+	vcyl(world, "CentralTower", 0, 97, 0, 44, 190,
+		BUILDING2, Enum.Material.Concrete)
+	vcyl(world, "TowerCrown", 0, 196, 0, 54, 14,
+		ROCK_DARK, Enum.Material.Concrete)
+	vcyl(world, "TowerSpire", 0, 222, 0, 7, 46,
+		ROCK_DARK, Enum.Material.Metal)
+	for level = 1, 12 do
+		local y = 14 + level * 14
+		for i = 0, 7 do
+			local angle = i / 8 * math.pi * 2
+			local wx, wz = math.cos(angle) * 22.4, math.sin(angle) * 22.4
+			local win = part(world, "TowerWindow", Vector3.new(5, 8, 0.4),
+				CFrame.new(wx, y, wz)
+					* CFrame.Angles(0, -angle + math.pi / 2, 0),
+				WINDOW, Enum.Material.Glass)
+			win.CanCollide = false
+		end
+	end
+	-- Edifici satellite della torre
+	ruinedBuilding(world, -62, -58, 34, 34, 92, 18)
+	ruinedBuilding(world, 66, -50, 30, 30, 74, -12)
+	ruinedBuilding(world, -58, 64, 32, 32, 64, -20)
+	ruinedBuilding(world, 62, 60, 28, 28, 52, 14)
+
+	-- Anelli di edifici in rovina
+	for ring = 1, 2 do
+		local radius = ring == 1 and 128 or 188
+		local count = ring == 1 and 10 or 14
+		for i = 0, count - 1 do
+			local angle = i / count * math.pi * 2 + ring * 0.22
+			local x = math.cos(angle) * radius
+			local z = math.sin(angle) * radius
+			-- Lascia libere le strade EW/NS (spawn e rotte)
+			if math.abs(x) > 34 and math.abs(z) > 34 then
+				ruinedBuilding(world, x, z, rand(30, 46), rand(30, 46),
+					rand(36, ring == 1 and 96 or 68),
+					math.deg(-angle) + rand(-10, 10))
+			end
+		end
+	end
+	-- Relitti auto sulle strade
+	wreckedCar(world, -150, 8, 84)
+	wreckedCar(world, -84, -9, 96)
+	wreckedCar(world, 96, 9, -88)
+	wreckedCar(world, 168, -8, 78)
+	wreckedCar(world, 9, -142, 6)
+	wreckedCar(world, -9, 128, -10)
+	wreckedCar(world, 8, 196, 14)
+	sign(world, "RUINED CITY", 0, 18, -252, 88, 0)
+
+	-- Scogli in mare sul perimetro -------------------------------------------
+	for i = 0, 23 do
+		local angle = i / 24 * math.pi * 2 + rand(-0.08, 0.08)
+		local r = rand(740, 860)
+		rock(world, math.cos(angle) * r, math.sin(angle) * r, rand(8, 20))
+	end
+
+	-- Lobby + poligono (z = 1500) ---------------------------------------------
+	local lobby = Vector3.new(0, 0, 1500)
+	box(world, "LobbyFloor", lobby.X, -1, lobby.Z, 150, 2, 170,
+		CONCRETE, Enum.Material.Concrete)
+	box(world, "LobbyWall", lobby.X, 9, lobby.Z - 84, 150, 18, 3,
+		BUILDING2, Enum.Material.Concrete)
+	for _, side in ipairs({ -74, 74 }) do
+		box(world, "LobbySideWall", lobby.X + side, 9, lobby.Z,
+			3, 18, 170, BUILDING2, Enum.Material.Concrete)
+	end
+	for x = -45, 45, 30 do
+		box(world, "LobbyCover", lobby.X + x, 3, lobby.Z - 20,
+			14, 6, 3, WOOD, Enum.Material.Wood)
+	end
+	sign(world, "PROJECT BOB", lobby.X, 24, lobby.Z - 80, 80, 0)
+
+	local spawn = Instance.new("SpawnLocation")
+	spawn.Name = "LobbySpawn"
+	spawn.Size = Vector3.new(12, 1, 12)
+	spawn.CFrame = CFrame.new(lobby + Vector3.new(0, 0.5, 55))
+	spawn.Color = Color3.fromRGB(96, 140, 84)
+	spawn.Material = Enum.Material.Grass
+	spawn.Anchored = true
+	spawn.Neutral = true
+	spawn.Duration = 0
+	spawn.Parent = world
+
+	local targets = {}
+	for i = -2, 2 do
+		local tx = lobby.X + i * 24
+		local tz = lobby.Z - 58 - math.abs(i) * 6
+		box(world, "TargetStand", tx, 2.5, tz, 1.4, 5, 1.4,
+			TRUNK, Enum.Material.Wood)
+		box(world, "TargetBoard", tx, 7, tz, 7, 7, 0.6,
+			Color3.fromRGB(214, 84, 64), Enum.Material.Wood)
+		table.insert(targets, Vector3.new(tx, 7, tz))
+	end
+
+	return {
+		World = world,
+		LobbySpawn = CFrame.new(lobby + Vector3.new(0, 4, 55)),
+		DuelSpawns = {
+			CFrame.lookAt(Vector3.new(-240, 4, 0), Vector3.new(0, 4, 0)),
+			CFrame.lookAt(Vector3.new(240, 4, 0), Vector3.new(0, 4, 0)),
+		},
+		TargetPositions = targets,
+	}
+end
+
+return Arena
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="Script" referent="7">
+        <Properties>
+          <string name="Name">Main</string>
+          <token name="RunContext">0</token>
+          <string name="Source"><![CDATA[-- PROJECT BOB - server del prototipo Duel
+-- Autoritativo: danni, munizioni, peso, stamina e match vivono sul server.
+-- Il client invia solo intenzioni (sparare verso un punto, ricaricare, ecc.).
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerScriptService = game:GetService("ServerScriptService")
+local Workspace = game:GetService("Workspace")
+
+Players.RespawnTime = 2
+
+local shared = ReplicatedStorage:WaitForChild("BOBShared")
+local Config = require(shared:WaitForChild("Config"))
+local Strings = require(shared:WaitForChild("Strings"))
+local Arena = require(ServerScriptService:WaitForChild("BOB"):WaitForChild("Arena"))
+local WeaponFactory = require(ServerScriptService:WaitForChild("BOB"):WaitForChild("WeaponFactory"))
+
+local world = Arena.Build()
+
+-- RemoteEvents ------------------------------------------------------------
+local remotes = Instance.new("Folder")
+remotes.Name = "BOBRemotes"
+remotes.Parent = ReplicatedStorage
+
+local function makeRemote(name)
+	local remote = Instance.new("RemoteEvent")
+	remote.Name = name
+	remote.Parent = remotes
+	return remote
+end
+
+local ShootRemote = makeRemote("Shoot")
+local ReloadRemote = makeRemote("Reload")
+local UseItemRemote = makeRemote("UseItem")
+local SelectClassRemote = makeRemote("SelectClass")
+local AimRemote = makeRemote("Aim")
+local DodgeRemote = makeRemote("Dodge")
+local HitMarkerRemote = makeRemote("HitMarker")
+local TracerRemote = makeRemote("Tracer")
+local BannerRemote = makeRemote("Banner")
+
+-- Stato -------------------------------------------------------------------
+local playerData = {}
+local match = {
+	Phase = "Waiting", -- Waiting | Countdown | Round | Ended
+	Participants = {},
+	Scores = {},
+	RoundWinner = nil,
+	ForfeitWinner = nil,
+}
+
+-- I banner viaggiano come chiavi di localizzazione (+ parametri):
+-- ogni client li traduce nella propria lingua usando Strings.lua.
+local function banner(titleKey, subKey, params)
+	BannerRemote:FireAllClients(titleKey, subKey or "", params)
+end
+
+local function getCharacter(player)
+	local character = player.Character
+	if not character then
+		return nil, nil, nil
+	end
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	local root = character:FindFirstChild("HumanoidRootPart")
+	return character, humanoid, root
+end
+
+local function isParticipant(player)
+	for _, participant in ipairs(match.Participants) do
+		if participant == player then
+			return true
+		end
+	end
+	return false
+end
+
+local function opponentOf(player)
+	for _, participant in ipairs(match.Participants) do
+		if participant ~= player then
+			return participant
+		end
+	end
+	return nil
+end
+
+-- Equipaggiamento -----------------------------------------------------------
+-- Nessun bonus innato: tutto deriva da armi, armatura, risorse e peso.
+local function currentWeightKg(data)
+	local definition = {
+		Primary = data.Loadout.Primary,
+		Secondary = data.Loadout.Secondary,
+		ArmorTier = data.Loadout.ArmorTier,
+		Medikits = data.Medikits,
+		Food = data.Food,
+	}
+	return Config.GetLoadoutWeightKg(definition, data.WeaponsState)
+end
+
+local function cloneLoadout(source)
+	return {
+		Primary = source.Primary,
+		Secondary = source.Secondary,
+		ArmorTier = source.ArmorTier,
+		Medikits = source.Medikits,
+		Food = source.Food,
+		PrimaryReserve = source.PrimaryReserve,
+		SecondaryReserve = source.SecondaryReserve,
+	}
+end
+
+local function resetEquipment(player)
+	local data = playerData[player]
+	if not data then
+		return
+	end
+	local base = data.BaseLoadout
+	data.Loadout = cloneLoadout(base)
+	data.WeaponsState = {}
+	local function resetWeapon(weaponId, reserve)
+		if weaponId and Config.Weapons[weaponId] then
+			data.WeaponsState[weaponId] = {
+				Ammo = Config.Weapons[weaponId].Magazine,
+				Reserve = reserve or Config.Weapons[weaponId].DefaultReserve,
+				Reloading = false,
+				LastShotAt = 0,
+			}
+		end
+	end
+	resetWeapon(base.Primary, base.PrimaryReserve)
+	resetWeapon(base.Secondary, base.SecondaryReserve)
+	local armor = Config.ArmorTiers[base.ArmorTier]
+	data.ArmorPoints = armor and armor.Points or 0
+	data.Medikits = base.Medikits or 0
+	data.Food = base.Food or 0
+	data.Stamina = Config.BaseStamina
+end
+
+-- Statistiche / attributi per HUD ----------------------------------------
+local function syncAttributes(player)
+	local data = playerData[player]
+	if not data then
+		return
+	end
+	local class = Config.Classes[data.ClassName]
+	local weightKg = currentWeightKg(data)
+	local armor = Config.ArmorTiers[data.Loadout.ArmorTier]
+	player:SetAttribute("ClassName", data.ClassName)
+	player:SetAttribute("ClassDisplayName", class.DisplayName)
+	player:SetAttribute("IsCustom", data.IsCustom == true)
+	player:SetAttribute("WeightKg", math.floor(weightKg * 10 + 0.5) / 10)
+	player:SetAttribute("CapacityKg", Config.InventoryCapacityKg)
+	player:SetAttribute("WeightTier", Config.WeightTier(weightKg))
+	player:SetAttribute("ArmorTier", data.Loadout.ArmorTier)
+	player:SetAttribute("ArmorPoints", math.floor(data.ArmorPoints + 0.5))
+	player:SetAttribute("MaxArmorPoints", armor and armor.Points or 0)
+	player:SetAttribute("Stamina", math.floor(data.Stamina))
+	player:SetAttribute("MaxStamina", Config.BaseStamina)
+	player:SetAttribute("Medikits", data.Medikits)
+	player:SetAttribute("Food", data.Food)
+	local function syncWeapon(prefix, weaponId)
+		local weapon = weaponId and Config.Weapons[weaponId]
+		local state = weaponId and data.WeaponsState[weaponId]
+		player:SetAttribute(prefix .. "WeaponId", weaponId or "")
+		player:SetAttribute(prefix .. "Ammo", state and state.Ammo or 0)
+		player:SetAttribute(prefix .. "Reserve", state and state.Reserve or 0)
+		player:SetAttribute(prefix .. "Magazine", weapon and weapon.Magazine or 0)
+		player:SetAttribute(prefix .. "Reloading", state and state.Reloading or false)
+	end
+	syncWeapon("Primary", data.Loadout.Primary)
+	syncWeapon("Secondary", data.Loadout.Secondary)
+	player:SetAttribute("Score", match.Scores[player] or 0)
+	local opponent = opponentOf(player)
+	player:SetAttribute("OpponentScore", opponent and (match.Scores[opponent] or 0) or 0)
+	player:SetAttribute("OpponentName", opponent and opponent.DisplayName or "-")
+end
+
+-- Il movimento a inerzia e guidato dal client (proprietario fisico del
+-- personaggio) con le curve di Config; il server pubblica i limiti come
+-- attributi, gestisce stamina dalla velocita reale e valida le schivate.
+local function updateSpeed(player)
+	local data = playerData[player]
+	local _, humanoid = getCharacter(player)
+	if not data or not humanoid or humanoid.Health <= 0 then
+		return
+	end
+	local weightKg = currentWeightKg(data)
+	local movement = Config.GetMovement(weightKg)
+	humanoid.WalkSpeed = 0 -- velocita orizzontale: controller a inerzia
+	humanoid.JumpPower = math.clamp(54 - weightKg * 0.45, 36, 52)
+	player:SetAttribute("Frozen", data.Frozen == true)
+	player:SetAttribute("MaxSpeed", math.floor(movement.MaxSpeed * 10 + 0.5) / 10)
+	player:SetAttribute("AccelTime", math.floor(movement.AccelTime * 10 + 0.5) / 10)
+end
+
+local function removeWeaponTools(player, onlyWeaponId)
+	local containers = {}
+	if player.Character then
+		table.insert(containers, player.Character)
+	end
+	local backpack = player:FindFirstChild("Backpack")
+	if backpack then
+		table.insert(containers, backpack)
+	end
+	for _, container in ipairs(containers) do
+		for _, child in ipairs(container:GetChildren()) do
+			if child:IsA("Tool") and child:GetAttribute("WeaponId") then
+				if not onlyWeaponId or child:GetAttribute("WeaponId") == onlyWeaponId then
+					child:Destroy()
+				end
+			end
+		end
+	end
+end
+
+local function giveWeapons(player)
+	local data = playerData[player]
+	if not data or not player.Character then
+		return
+	end
+	removeWeaponTools(player)
+	local backpack = player:WaitForChild("Backpack")
+	local primaryTool = nil
+	for _, weaponId in ipairs({ data.Loadout.Primary, data.Loadout.Secondary }) do
+		if weaponId and Config.Weapons[weaponId] then
+			local tool = WeaponFactory.CreateWeapon(weaponId, Config.Weapons[weaponId])
+			tool.Parent = backpack
+			if weaponId == data.Loadout.Primary then
+				primaryTool = tool
+			end
+		end
+	end
+	-- Equipaggia subito la primaria lato server: il modello compare in
+	-- mano senza dipendere dai tempi di replica/equip del client.
+	local _, humanoid = getCharacter(player)
+	if humanoid and primaryTool then
+		humanoid:EquipTool(primaryTool)
+	end
+end
+
+local function refillLoadout(player)
+	resetEquipment(player)
+	syncAttributes(player)
+	updateSpeed(player)
+end
+
+local function applyClass(player, className, customLoadout)
+	local data = playerData[player]
+	if not data or not Config.Classes[className] then
+		return
+	end
+	data.ClassName = className
+	data.IsCustom = customLoadout ~= nil
+	data.BaseLoadout = cloneLoadout(customLoadout or Config.Classes[className].Loadout)
+	local _, humanoid = getCharacter(player)
+	if humanoid then
+		humanoid.MaxHealth = Config.BaseHealth
+	end
+	resetEquipment(player)
+	updateSpeed(player)
+	syncAttributes(player)
+end
+
+local function teleport(player, cframe)
+	local _, _, root = getCharacter(player)
+	if root then
+		root.AssemblyLinearVelocity = Vector3.zero
+		root.AssemblyAngularVelocity = Vector3.zero
+		root.CFrame = cframe
+	end
+end
+
+local function healFull(player)
+	local _, humanoid = getCharacter(player)
+	if humanoid then
+		humanoid.Health = humanoid.MaxHealth
+	end
+end
+
+
+-- Drop e raccolta equipaggiamento -------------------------------------------
+-- Alla morte il giocatore lascia tutto: armi (con munizioni), armatura
+-- (con i punti rimasti), medikit e cibo. Chiunque puo raccoglierli con E.
+local lootFolder = Instance.new("Folder")
+lootFolder.Name = "BOBLoot"
+lootFolder.Parent = Workspace
+local lootItems = {}
+
+local function clearLoot()
+	for part in pairs(lootItems) do
+		part:Destroy()
+	end
+	lootItems = {}
+end
+
+local function lootLabel(item)
+	if item.Kind == "Weapon" then
+		return Strings.T(Config.Weapons[item.WeaponId].NameKey)
+			.. " (" .. item.Ammo .. "+" .. item.Reserve .. ")"
+	elseif item.Kind == "Armor" then
+		return Strings.T(Config.ArmorTiers[item.ArmorTier].NameKey)
+			.. " (" .. math.floor(item.ArmorPoints + 0.5) .. ")"
+	elseif item.Kind == "Medikit" then
+		return Strings.T("loot.medikit", { count = item.Count })
+	else
+		return Strings.T("loot.food", { count = item.Count })
+	end
+end
+
+local createLootItem -- dichiarazione anticipata (pickup puo droppare lo scambio)
+local function pickupLoot(player, part)
+	local item = lootItems[part]
+	local data = playerData[player]
+	local _, humanoid, root = getCharacter(player)
+	if not item or not data or not humanoid or not root or humanoid.Health <= 0 then
+		return
+	end
+	if (root.Position - part.Position).Magnitude > 12 then
+		return
+	end
+
+	local function fits(weightDelta)
+		return currentWeightKg(data) + weightDelta <= Config.InventoryCapacityKg + 0.001
+	end
+	local function consume()
+		lootItems[part] = nil
+		part:Destroy()
+	end
+	local function refreshLabel()
+		local prompt = part:FindFirstChildOfClass("ProximityPrompt")
+		if prompt then
+			prompt.ObjectText = lootLabel(item)
+		end
+		local billboard = part:FindFirstChildOfClass("BillboardGui")
+		local label = billboard and billboard:FindFirstChildOfClass("TextLabel")
+		if label then
+			label.Text = lootLabel(item)
+		end
+	end
+
+	if item.Kind == "Weapon" then
+		local weapon = Config.Weapons[item.WeaponId]
+		local slot = weapon.Slot
+		local currentId = data.Loadout[slot]
+		if currentId == item.WeaponId then
+			-- Stessa arma: prendi solo le munizioni che ci stanno.
+			local state = data.WeaponsState[item.WeaponId]
+			local space = weapon.MaxReserve - state.Reserve
+			local taken = math.min(space, item.Ammo + item.Reserve)
+			if taken <= 0 then
+				return
+			end
+			state.Reserve = state.Reserve + taken
+			local left = item.Ammo + item.Reserve - taken
+			if left <= 0 then
+				consume()
+			else
+				item.Ammo = math.min(weapon.Magazine, left)
+				item.Reserve = left - item.Ammo
+				refreshLabel()
+			end
+		else
+			local oldWeapon = currentId and Config.Weapons[currentId]
+			local oldState = currentId and data.WeaponsState[currentId]
+			local oldWeight = oldWeapon and (oldWeapon.WeightKg
+				+ (oldState.Ammo + oldState.Reserve) * oldWeapon.AmmoWeightKg) or 0
+			local newWeight = weapon.WeightKg + (item.Ammo + item.Reserve) * weapon.AmmoWeightKg
+			if not fits(newWeight - oldWeight) then
+				return
+			end
+			-- Scambio: l'arma attuale cade a terra.
+			if currentId then
+				createLootItem({
+					Kind = "Weapon", WeaponId = currentId,
+					Ammo = oldState.Ammo, Reserve = oldState.Reserve,
+				}, root.Position + Vector3.new(2, 0, 2))
+				removeWeaponTools(player, currentId)
+				data.WeaponsState[currentId] = nil
+			end
+			data.Loadout[slot] = item.WeaponId
+			data.WeaponsState[item.WeaponId] = {
+				Ammo = item.Ammo, Reserve = item.Reserve,
+				Reloading = false, LastShotAt = 0,
+			}
+			consume()
+			local tool = WeaponFactory.CreateWeapon(item.WeaponId, weapon)
+			tool.Parent = player.Backpack
+			humanoid:EquipTool(tool)
+		end
+	elseif item.Kind == "Armor" then
+		local newArmor = Config.ArmorTiers[item.ArmorTier]
+		local oldArmor = Config.ArmorTiers[data.Loadout.ArmorTier]
+		if item.ArmorTier == data.Loadout.ArmorTier and item.ArmorPoints <= data.ArmorPoints then
+			return
+		end
+		if not fits(newArmor.WeightKg - oldArmor.WeightKg) then
+			return
+		end
+		if data.Loadout.ArmorTier ~= "None" and data.ArmorPoints > 0 then
+			createLootItem({
+				Kind = "Armor", ArmorTier = data.Loadout.ArmorTier,
+				ArmorPoints = data.ArmorPoints,
+			}, root.Position + Vector3.new(-2, 0, 2))
+		end
+		data.Loadout.ArmorTier = item.ArmorTier
+		data.ArmorPoints = item.ArmorPoints
+		consume()
+	elseif item.Kind == "Medikit" or item.Kind == "Food" then
+		local itemConfig = Config.Items[item.Kind]
+		local field = item.Kind == "Medikit" and "Medikits" or "Food"
+		local space = itemConfig.MaxCount - data[field]
+		local byWeight = math.floor((Config.InventoryCapacityKg - currentWeightKg(data))
+			/ itemConfig.WeightKg)
+		local taken = math.min(space, byWeight, item.Count)
+		if taken <= 0 then
+			return
+		end
+		data[field] = data[field] + taken
+		item.Count = item.Count - taken
+		if item.Count <= 0 then
+			consume()
+		else
+			refreshLabel()
+		end
+	end
+
+	syncAttributes(player)
+	updateSpeed(player)
+end
+
+-- Modelli 3D dei drop: stessa identita visiva delle icone HUD.
+local function addLootPart(parent, size, offset, color, material)
+	local p = Instance.new("Part")
+	p.Size = size
+	p.CFrame = parent.CFrame * offset
+	p.Color = color
+	p.Material = material or Enum.Material.SmoothPlastic
+	p.Anchored = true
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CanTouch = false
+	p.TopSurface = Enum.SurfaceType.Smooth
+	p.BottomSurface = Enum.SurfaceType.Smooth
+	p.Parent = parent
+	return p
+end
+
+local function decorateLoot(part, item)
+	local white = Color3.fromRGB(238, 244, 252)
+	local dark = Color3.fromRGB(30, 35, 50)
+	if item.Kind == "Medikit" then
+		-- Valigetta bianca, coperchio ciano, croce verde, maniglia.
+		addLootPart(part, Vector3.new(1.6, 1.05, 1.15), CFrame.new(0, -0.1, 0), white)
+		addLootPart(part, Vector3.new(1.62, 0.28, 1.17), CFrame.new(0, 0.42, 0),
+			Color3.fromRGB(0, 229, 255))
+		for _, side in ipairs({ -0.6, 0.6 }) do
+			addLootPart(part, Vector3.new(0.22, 0.62, 0.06),
+				CFrame.new(0, -0.18, side), Color3.fromRGB(70, 230, 140),
+				Enum.Material.Neon)
+			addLootPart(part, Vector3.new(0.62, 0.22, 0.06),
+				CFrame.new(0, -0.18, side), Color3.fromRGB(70, 230, 140),
+				Enum.Material.Neon)
+		end
+		addLootPart(part, Vector3.new(0.12, 0.34, 0.12), CFrame.new(-0.4, 0.72, 0), dark)
+		addLootPart(part, Vector3.new(0.12, 0.34, 0.12), CFrame.new(0.4, 0.72, 0), dark)
+		addLootPart(part, Vector3.new(0.92, 0.12, 0.12), CFrame.new(0, 0.9, 0), dark)
+	elseif item.Kind == "Food" then
+		-- Razione: pacco scuro con fascia ambra e simbolo energia.
+		addLootPart(part, Vector3.new(1.25, 1.35, 0.8), CFrame.new(0, -0.05, 0),
+			Color3.fromRGB(52, 60, 80))
+		addLootPart(part, Vector3.new(1.27, 0.3, 0.82), CFrame.new(0, 0.52, 0),
+			Color3.fromRGB(255, 205, 80))
+		addLootPart(part, Vector3.new(0.3, 0.62, 0.06), CFrame.new(0, -0.12, 0.42),
+			Color3.fromRGB(255, 205, 80), Enum.Material.Neon)
+	elseif item.Kind == "Armor" then
+		-- Piastra toracica blu con spallacci.
+		addLootPart(part, Vector3.new(1.35, 1.5, 0.55), CFrame.new(0, 0, 0),
+			Color3.fromRGB(38, 48, 72), Enum.Material.Metal)
+		addLootPart(part, Vector3.new(0.95, 0.95, 0.16), CFrame.new(0, 0.08, 0.34),
+			Color3.fromRGB(80, 160, 255), Enum.Material.Metal)
+		addLootPart(part, Vector3.new(0.55, 0.3, 0.7), CFrame.new(-0.85, 0.72, 0), dark,
+			Enum.Material.Metal)
+		addLootPart(part, Vector3.new(0.55, 0.3, 0.7), CFrame.new(0.85, 0.72, 0), dark,
+			Enum.Material.Metal)
+		addLootPart(part, Vector3.new(1.1, 0.16, 0.06), CFrame.new(0, -0.55, 0.34),
+			Color3.fromRGB(0, 229, 255), Enum.Material.Neon)
+	elseif item.Kind == "Weapon" then
+		-- Sagoma generica dell'arma con l'accento del suo modello.
+		local weapon = Config.Weapons[item.WeaponId]
+		local accent = weapon and weapon.Model.Accent or Color3.fromRGB(255, 45, 120)
+		addLootPart(part, Vector3.new(2.7, 0.42, 0.34), CFrame.new(0, 0.12, 0), dark,
+			Enum.Material.Metal)
+		addLootPart(part, Vector3.new(0.9, 0.2, 0.2), CFrame.new(1.7, 0.18, 0),
+			Color3.fromRGB(140, 152, 178), Enum.Material.Metal)
+		addLootPart(part, Vector3.new(0.34, 0.72, 0.3),
+			CFrame.new(-0.55, -0.42, 0) * CFrame.Angles(0, 0, math.rad(14)), dark)
+		addLootPart(part, Vector3.new(0.36, 0.66, 0.3),
+			CFrame.new(0.28, -0.4, 0) * CFrame.Angles(0, 0, math.rad(-12)), dark)
+		addLootPart(part, Vector3.new(1.15, 0.14, 0.37), CFrame.new(-0.35, 0.14, 0),
+			accent, Enum.Material.Neon)
+	end
+end
+
+createLootItem = function(item, position)
+	local part = Instance.new("Part")
+	part.Name = "Loot_" .. item.Kind
+	part.Size = item.Kind == "Weapon" and Vector3.new(2.6, 0.7, 1.1) or Vector3.new(1.4, 1.4, 1.4)
+	part.CFrame = CFrame.new(position.X, math.max(1, position.Y), position.Z)
+		* CFrame.Angles(0, math.rad(math.random(0, 359)), 0)
+	part.Transparency = 1 -- ancora invisibile: il modello e decorateLoot
+	part.Anchored = true
+	part.CanCollide = false
+	part.Parent = lootFolder
+	decorateLoot(part, item)
+
+	local billboard = Instance.new("BillboardGui")
+	billboard.Size = UDim2.fromOffset(220, 34)
+	billboard.StudsOffset = Vector3.new(0, 2.2, 0)
+	billboard.AlwaysOnTop = false
+	billboard.MaxDistance = 60
+	billboard.Parent = part
+	local label = Instance.new("TextLabel")
+	label.Size = UDim2.fromScale(1, 1)
+	label.BackgroundTransparency = 0.35
+	label.BackgroundColor3 = Color3.fromRGB(16, 20, 34)
+	label.Font = Enum.Font.GothamBold
+	label.TextSize = 15
+	label.TextColor3 = Color3.fromRGB(240, 246, 255)
+	label.Text = lootLabel(item)
+	label.Parent = billboard
+
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.ActionText = Strings.T("loot.pickup")
+	prompt.ObjectText = lootLabel(item)
+	prompt.KeyboardKeyCode = Enum.KeyCode.E
+	prompt.HoldDuration = 0.25
+	prompt.MaxActivationDistance = 10
+	prompt.RequiresLineOfSight = false
+	prompt.Parent = part
+
+	lootItems[part] = item
+	prompt.Triggered:Connect(function(player)
+		pickupLoot(player, part)
+	end)
+	task.delay(90, function()
+		if lootItems[part] then
+			lootItems[part] = nil
+			part:Destroy()
+		end
+	end)
+	return part
+end
+
+local function dropEquipment(player, position)
+	local data = playerData[player]
+	if not data then
+		return
+	end
+	local offsets = {
+		Vector3.new(3, 0, 0), Vector3.new(-3, 0, 0),
+		Vector3.new(0, 0, 3), Vector3.new(0, 0, -3),
+		Vector3.new(2.2, 0, 2.2),
+	}
+	local index = 0
+	local function drop(item)
+		index = index + 1
+		createLootItem(item, position + offsets[((index - 1) % #offsets) + 1])
+	end
+	for _, weaponId in ipairs({ data.Loadout.Primary, data.Loadout.Secondary }) do
+		local state = weaponId and data.WeaponsState[weaponId]
+		if weaponId and state then
+			drop({ Kind = "Weapon", WeaponId = weaponId, Ammo = state.Ammo, Reserve = state.Reserve })
+		end
+	end
+	if data.Loadout.ArmorTier ~= "None" and data.ArmorPoints > 0 then
+		drop({ Kind = "Armor", ArmorTier = data.Loadout.ArmorTier, ArmorPoints = data.ArmorPoints })
+	end
+	if data.Medikits > 0 then
+		drop({ Kind = "Medikit", Count = data.Medikits })
+	end
+	if data.Food > 0 then
+		drop({ Kind = "Food", Count = data.Food })
+	end
+end
+
+-- Bersagli del poligono ----------------------------------------------------
+local function spawnTarget(position)
+	local model = Instance.new("Model")
+	model.Name = "PracticeTarget"
+
+	local torso = Instance.new("Part")
+	torso.Name = "Torso"
+	torso.Size = Vector3.new(2.4, 3.2, 1)
+	torso.CFrame = CFrame.new(position)
+	torso.Color = Color3.fromRGB(52, 63, 92)
+	torso.Material = Enum.Material.Metal
+	torso.Anchored = true
+	torso.Parent = model
+
+	local head = Instance.new("Part")
+	head.Name = "Head"
+	head.Size = Vector3.new(1.4, 1.4, 1.4)
+	head.CFrame = CFrame.new(position + Vector3.new(0, 2.5, 0))
+	head.Color = Color3.fromRGB(255, 70, 85)
+	head.Material = Enum.Material.Neon
+	head.Anchored = true
+	head.Parent = model
+
+	local humanoid = Instance.new("Humanoid")
+	humanoid.MaxHealth = Config.BaseHealth
+	humanoid.Health = Config.BaseHealth
+	humanoid.DisplayName = Strings.T("target.name")
+	humanoid.Parent = model
+	model.PrimaryPart = torso
+	model.Parent = world.World
+
+	humanoid.Died:Connect(function()
+		task.wait(2.5)
+		model:Destroy()
+		spawnTarget(position)
+	end)
+end
+
+for _, position in ipairs(world.TargetPositions) do
+	spawnTarget(position)
+end
+
+-- Match Duel ---------------------------------------------------------------
+local function endRound(winner)
+	if match.Phase ~= "Round" or match.RoundWinner then
+		return
+	end
+	match.RoundWinner = winner
+	if winner then
+		match.Scores[winner] = (match.Scores[winner] or 0) + 1
+		local leaderstats = winner:FindFirstChild("leaderstats")
+		if leaderstats and leaderstats:FindFirstChild("Rounds") then
+			leaderstats.Rounds.Value = leaderstats.Rounds.Value + 1
+		end
+	end
+	for _, participant in ipairs(match.Participants) do
+		syncAttributes(participant)
+	end
+end
+
+local function runMatch(participants)
+	match.Phase = "Countdown"
+	match.Participants = participants
+	match.Scores = {}
+	match.ForfeitWinner = nil
+	for _, participant in ipairs(participants) do
+		match.Scores[participant] = 0
+		syncAttributes(participant)
+	end
+
+	banner("banner.duel", "banner.versus", { a = participants[1].DisplayName, b = participants[2].DisplayName })
+	task.wait(2)
+
+	local matchWinner = nil
+	while not matchWinner do
+		if match.ForfeitWinner then
+			matchWinner = match.ForfeitWinner
+			break
+		end
+
+		-- Preparazione round: aspetta eventuali respawn del round precedente.
+		match.Phase = "Countdown"
+		match.RoundWinner = nil
+		for _, participant in ipairs(participants) do
+			local waited = 0
+			while waited < 8 and not match.ForfeitWinner do
+				local _, participantHumanoid = getCharacter(participant)
+				if participantHumanoid and participantHumanoid.Health > 0 then
+					break
+				end
+				task.wait(0.25)
+				waited = waited + 0.25
+			end
+		end
+		if match.ForfeitWinner then
+			matchWinner = match.ForfeitWinner
+			break
+		end
+		clearLoot() -- nuovo round: arena pulita, equipaggiamento ripristinato
+		for index, participant in ipairs(participants) do
+			local data = playerData[participant]
+			if data then
+				data.Frozen = true
+			end
+			healFull(participant)
+			refillLoadout(participant)
+			giveWeapons(participant)
+			teleport(participant, world.DuelSpawns[index])
+			updateSpeed(participant)
+			syncAttributes(participant)
+		end
+
+		for count = Config.CountdownSeconds, 1, -1 do
+			banner(tostring(count), "banner.get_ready")
+			task.wait(1)
+			if match.ForfeitWinner then
+				break
+			end
+		end
+		if match.ForfeitWinner then
+			matchWinner = match.ForfeitWinner
+			break
+		end
+
+		for _, participant in ipairs(participants) do
+			local data = playerData[participant]
+			if data then
+				data.Frozen = false
+			end
+			updateSpeed(participant)
+		end
+		match.Phase = "Round"
+		banner("banner.go", "banner.first_to", { rounds = Config.RoundsToWin })
+
+		local startedAt = os.clock()
+		while not match.RoundWinner and not match.ForfeitWinner do
+			if os.clock() - startedAt >= Config.RoundSeconds then
+				-- Timeout: vince chi ha piu salute, pareggio se uguale.
+				local _, humanoidA = getCharacter(participants[1])
+				local _, humanoidB = getCharacter(participants[2])
+				local healthA = humanoidA and humanoidA.Health or 0
+				local healthB = humanoidB and humanoidB.Health or 0
+				if healthA > healthB then
+					endRound(participants[1])
+				elseif healthB > healthA then
+					endRound(participants[2])
+				else
+					match.RoundWinner = false -- pareggio, nessun punto
+				end
+				break
+			end
+			task.wait(0.2)
+		end
+
+		if match.ForfeitWinner then
+			matchWinner = match.ForfeitWinner
+			break
+		end
+
+		if match.RoundWinner then
+			banner("banner.round_to", "banner.score", {
+				name = string.upper(match.RoundWinner.DisplayName),
+				a = match.Scores[participants[1]] or 0,
+				b = match.Scores[participants[2]] or 0,
+			})
+		else
+			banner("banner.draw", "banner.no_points")
+		end
+
+		for _, participant in ipairs(participants) do
+			if (match.Scores[participant] or 0) >= Config.RoundsToWin then
+				matchWinner = participant
+			end
+		end
+		task.wait(3)
+	end
+
+	match.Phase = "Ended"
+	if matchWinner then
+		local leaderstats = matchWinner:FindFirstChild("leaderstats")
+		if leaderstats and leaderstats:FindFirstChild("Wins") then
+			leaderstats.Wins.Value = leaderstats.Wins.Value + 1
+		end
+		banner("banner.victory", "banner.returning_lobby", { name = string.upper(matchWinner.DisplayName) })
+	end
+	task.wait(3)
+
+	for _, participant in ipairs(participants) do
+		local data = playerData[participant]
+		if data then
+			data.Frozen = false
+			data.Aiming = false
+		end
+		if participant.Parent then
+			healFull(participant)
+			refillLoadout(participant)
+			teleport(participant, world.LobbySpawn)
+			updateSpeed(participant)
+			syncAttributes(participant)
+		end
+	end
+
+	match.Participants = {}
+	match.Scores = {}
+	match.RoundWinner = nil
+	match.ForfeitWinner = nil
+	match.Phase = "Waiting"
+	banner("banner.title", "banner.waiting")
+end
+
+task.spawn(function()
+	banner("banner.title", "banner.waiting")
+	while true do
+		task.wait(1)
+		if match.Phase == "Waiting" then
+			local players = Players:GetPlayers()
+			if #players >= 2 then
+				-- Prototipo: duellano i primi due, gli altri guardano dalla lobby.
+				-- La coda / rotazione arrivera con le modalita a squadre.
+				runMatch({ players[1], players[2] })
+			end
+		end
+	end
+end)
+
+-- Giocatori ----------------------------------------------------------------
+local function onCharacterAdded(player, character)
+	local humanoid = character:WaitForChild("Humanoid")
+	humanoid.MaxHealth = 100
+	humanoid.Health = 100
+	humanoid.AutoRotate = true
+
+	local data = playerData[player]
+	if data then
+		data.Aiming = false
+	end
+	if data and data.BaseLoadout then
+		resetEquipment(player)
+		syncAttributes(player)
+	else
+		applyClass(player, Config.DefaultClass)
+	end
+	giveWeapons(player)
+	task.defer(function()
+		if isParticipant(player) and match.Phase ~= "Waiting" and match.Phase ~= "Ended" then
+			-- Respawn tra un round e l'altro: torna al proprio spawn Duel,
+			-- congelato se il countdown e ancora in corso.
+			for index, participant in ipairs(match.Participants) do
+				if participant == player then
+					if data then
+						data.Frozen = match.Phase == "Countdown"
+					end
+					teleport(player, world.DuelSpawns[index])
+					updateSpeed(player)
+				end
+			end
+		else
+			teleport(player, world.LobbySpawn)
+		end
+	end)
+
+	humanoid.Died:Connect(function()
+		local root = character:FindFirstChild("HumanoidRootPart")
+		if root then
+			dropEquipment(player, root.Position)
+		end
+		local attackerId = character:GetAttribute("LastAttackerUserId")
+		local attacker = attackerId and Players:GetPlayerByUserId(attackerId) or nil
+		if attacker and attacker ~= player then
+			local leaderstats = attacker:FindFirstChild("leaderstats")
+			if leaderstats and leaderstats:FindFirstChild("Kills") then
+				leaderstats.Kills.Value = leaderstats.Kills.Value + 1
+			end
+		end
+		if match.Phase == "Round" and isParticipant(player) then
+			endRound(opponentOf(player))
+		end
+	end)
+end
+
+Players.PlayerAdded:Connect(function(player)
+	playerData[player] = {
+		ClassName = Config.DefaultClass,
+		IsCustom = false,
+		BaseLoadout = cloneLoadout(Config.Classes[Config.DefaultClass].Loadout),
+		Loadout = cloneLoadout(Config.Classes[Config.DefaultClass].Loadout),
+		WeaponsState = {},
+		ArmorPoints = 0,
+		Medikits = 0,
+		Food = 0,
+		Stamina = Config.BaseStamina,
+		Aiming = false,
+		Frozen = false,
+		LastDodgeAt = 0,
+		UsingItem = false,
+	}
+	resetEquipment(player)
+
+	local leaderstats = Instance.new("Folder")
+	leaderstats.Name = "leaderstats"
+	leaderstats.Parent = player
+	for _, statName in ipairs({ "Wins", "Rounds", "Kills" }) do
+		local stat = Instance.new("IntValue")
+		stat.Name = statName
+		stat.Value = 0
+		stat.Parent = leaderstats
+	end
+
+	player.CharacterAdded:Connect(function(character)
+		onCharacterAdded(player, character)
+	end)
+	if player.Character then
+		onCharacterAdded(player, player.Character)
+	end
+	syncAttributes(player)
+	task.delay(2, function()
+		if player.Parent and match.Phase == "Waiting" then
+			BannerRemote:FireClient(player, "banner.title", "banner.welcome")
+		end
+	end)
+end)
+
+Players.PlayerRemoving:Connect(function(player)
+	if isParticipant(player) and match.Phase ~= "Waiting" then
+		match.ForfeitWinner = opponentOf(player)
+	end
+	playerData[player] = nil
+end)
+
+-- Stamina dalla velocita effettiva (niente tasto Sprint) -------------------
+-- <= 12 stud/s: nessun consumo e rigenerazione; oltre: consumo crescente.
+task.spawn(function()
+	while true do
+		task.wait(0.1)
+		for player, data in pairs(playerData) do
+			local _, humanoid, root = getCharacter(player)
+			if humanoid and root and humanoid.Health > 0 then
+				local weightKg = currentWeightKg(data)
+				local movement = Config.GetMovement(weightKg)
+				local velocity = root.AssemblyLinearVelocity
+				local speed = Vector3.new(velocity.X, 0, velocity.Z).Magnitude
+				local drain = Config.StaminaDrainForSpeed(speed, weightKg)
+				if drain > 0 and data.Stamina > 0 then
+					data.Stamina = math.max(0, data.Stamina - drain * 0.1)
+					data.LastStaminaDrainAt = os.clock()
+				elseif os.clock() - (data.LastStaminaDrainAt or 0) > 0.75 then
+					data.Stamina = math.min(Config.BaseStamina,
+						data.Stamina + movement.StaminaRegen * 0.1)
+				end
+				updateSpeed(player)
+				syncAttributes(player)
+			end
+		end
+	end
+end)
+
+-- Azioni del client ---------------------------------------------------------
+local function validateCustomLoadout(custom)
+	if typeof(custom) ~= "table" then
+		return nil
+	end
+	local function inList(list, value)
+		for _, entry in ipairs(list) do
+			if entry == value then
+				return true
+			end
+		end
+		return false
+	end
+	if not inList(Config.PrimaryOrder, custom.Primary) then
+		return nil
+	end
+	local secondary = custom.Secondary
+	if secondary == "" then
+		secondary = nil
+	end
+	if secondary ~= nil and not inList(Config.SecondaryOrder, secondary) then
+		return nil
+	end
+	if not Config.ArmorTiers[custom.ArmorTier] then
+		return nil
+	end
+	local function clampInt(value, minValue, maxValue)
+		if typeof(value) ~= "number" then
+			return nil
+		end
+		return math.clamp(math.floor(value), minValue, maxValue)
+	end
+	local medikits = clampInt(custom.Medikits, 0, Config.Items.Medikit.MaxCount)
+	local food = clampInt(custom.Food, 0, Config.Items.Food.MaxCount)
+	local primaryReserve = clampInt(custom.PrimaryReserve, 0,
+		Config.Weapons[custom.Primary].MaxReserve)
+	local secondaryReserve = secondary and clampInt(custom.SecondaryReserve, 0,
+		Config.Weapons[secondary].MaxReserve) or 0
+	if not medikits or not food or not primaryReserve or not secondaryReserve then
+		return nil
+	end
+	local loadoutData = {
+		Primary = custom.Primary,
+		Secondary = secondary,
+		ArmorTier = custom.ArmorTier,
+		Medikits = medikits,
+		Food = food,
+		PrimaryReserve = primaryReserve,
+		SecondaryReserve = secondaryReserve,
+	}
+	if Config.GetLoadoutWeightKg(loadoutData) > Config.InventoryCapacityKg + 0.001 then
+		return nil -- oltre la capacita di inventario
+	end
+	return loadoutData
+end
+
+SelectClassRemote.OnServerEvent:Connect(function(player, className, custom)
+	if typeof(className) ~= "string" or not Config.Classes[className] then
+		return
+	end
+	if match.Phase == "Round" and isParticipant(player) then
+		return -- niente cambio equipaggiamento a round in corso
+	end
+	if custom ~= nil then
+		local validated = validateCustomLoadout(custom)
+		if not validated then
+			return
+		end
+		applyClass(player, className, validated)
+	else
+		applyClass(player, className)
+	end
+	giveWeapons(player)
+end)
+
+AimRemote.OnServerEvent:Connect(function(player, aiming)
+	local data = playerData[player]
+	if data then
+		data.Aiming = aiming == true
+		updateSpeed(player)
+	end
+end)
+
+DodgeRemote.OnServerEvent:Connect(function(player, direction)
+	local data = playerData[player]
+	local _, humanoid, root = getCharacter(player)
+	if not data or not humanoid or not root or humanoid.Health <= 0 or data.Frozen then
+		return
+	end
+	if typeof(direction) ~= "Vector3" then
+		return
+	end
+	local movement = Config.GetMovement(currentWeightKg(data))
+	local now = os.clock()
+	if now - data.LastDodgeAt < movement.DodgeCooldown then
+		return
+	end
+	local cost = 25
+	if data.Stamina < cost then
+		return
+	end
+	local flat = Vector3.new(direction.X, 0, direction.Z)
+	if flat.Magnitude < 0.1 then
+		flat = root.CFrame.LookVector
+		flat = Vector3.new(flat.X, 0, flat.Z)
+	end
+	data.LastDodgeAt = now
+	data.Stamina = data.Stamina - cost
+	local power = movement.DodgePower
+	root.AssemblyLinearVelocity = flat.Unit * power + Vector3.new(0, 6, 0)
+	syncAttributes(player)
+end)
+
+local function getEquippedWeapon(player)
+	local data = playerData[player]
+	local character = player.Character
+	if not data or not character then
+		return nil, nil, nil, nil
+	end
+	for _, child in ipairs(character:GetChildren()) do
+		if child:IsA("Tool") then
+			local weaponId = child:GetAttribute("WeaponId")
+			if weaponId and Config.Weapons[weaponId] and data.WeaponsState[weaponId] then
+				return child, weaponId, Config.Weapons[weaponId], data.WeaponsState[weaponId]
+			end
+		end
+	end
+	return nil, nil, nil, nil
+end
+
+ReloadRemote.OnServerEvent:Connect(function(player)
+	local data = playerData[player]
+	local _, _, weapon, state = getEquippedWeapon(player)
+	if not data or not weapon or not state or state.Reloading then
+		return
+	end
+	if state.Ammo >= weapon.Magazine or state.Reserve <= 0 then
+		return
+	end
+	state.Reloading = true
+	syncAttributes(player)
+	task.spawn(function()
+		task.wait(weapon.ReloadSeconds)
+		if playerData[player] == data and data.WeaponsState and state.Reloading then
+			local needed = weapon.Magazine - state.Ammo
+			local taken = math.min(needed, state.Reserve)
+			state.Ammo = state.Ammo + taken
+			state.Reserve = state.Reserve - taken
+			state.Reloading = false
+			syncAttributes(player)
+			updateSpeed(player) -- le munizioni spostate non cambiano il peso, ma lo stato si
+		end
+	end)
+end)
+
+UseItemRemote.OnServerEvent:Connect(function(player, itemName)
+	local data = playerData[player]
+	local character, humanoid = getCharacter(player)
+	if not data or not character or not humanoid or humanoid.Health <= 0 or data.UsingItem then
+		return
+	end
+	if itemName == "Medikit" and data.Medikits > 0 and humanoid.Health < humanoid.MaxHealth then
+		-- Medikit = salute. Non ripara l'armatura, uguale per tutte le classi.
+		data.UsingItem = true
+		data.Medikits = data.Medikits - 1
+		syncAttributes(player)
+		updateSpeed(player)
+		task.spawn(function()
+			task.wait(Config.Items.Medikit.UseSeconds)
+			data.UsingItem = false
+			if humanoid.Parent and humanoid.Health > 0 then
+				humanoid.Health = math.min(humanoid.MaxHealth,
+					humanoid.Health + Config.Items.Medikit.Heal)
+			end
+			syncAttributes(player)
+		end)
+	elseif itemName == "Food" and data.Food > 0 then
+		-- Food = energia per velocita e schivate, non salute.
+		data.UsingItem = true
+		data.Food = data.Food - 1
+		syncAttributes(player)
+		updateSpeed(player)
+		task.spawn(function()
+			task.wait(Config.Items.Food.UseSeconds)
+			data.UsingItem = false
+			data.Stamina = math.min(Config.BaseStamina,
+				data.Stamina + Config.Items.Food.Energy)
+			syncAttributes(player)
+		end)
+	end
+end)
+
+ShootRemote.OnServerEvent:Connect(function(player, targetPosition)
+	local data = playerData[player]
+	local character, humanoid = getCharacter(player)
+	if not data or not character or not humanoid or humanoid.Health <= 0 or data.Frozen then
+		return
+	end
+	if typeof(targetPosition) ~= "Vector3" then
+		return
+	end
+	local tool, weaponId, weapon, state = getEquippedWeapon(player)
+	local head = character:FindFirstChild("Head")
+	if not tool or not weapon or not state or not head then
+		return
+	end
+	local now = os.clock()
+	if now - state.LastShotAt < weapon.FireCooldown or state.Reloading then
+		return
+	end
+	if state.Ammo <= 0 then
+		HitMarkerRemote:FireClient(player, 0, false, true)
+		return
+	end
+
+	state.LastShotAt = now
+	state.Ammo = state.Ammo - 1
+	syncAttributes(player)
+	updateSpeed(player) -- sparare alleggerisce: le munizioni pesano
+
+	local origin = head.Position
+	local toTarget = targetPosition - origin
+	if toTarget.Magnitude < 1 then
+		return
+	end
+	local direction = toTarget.Unit
+	local rayParams = RaycastParams.new()
+	rayParams.FilterType = Enum.RaycastFilterType.Exclude
+	rayParams.FilterDescendantsInstances = { character, lootFolder }
+	rayParams.IgnoreWater = true
+
+	local result = Workspace:Raycast(origin + direction * 2, direction * weapon.Range, rayParams)
+	local endPosition = result and result.Position or (origin + direction * weapon.Range)
+
+	local handle = tool:FindFirstChild("Handle")
+	local muzzle = handle and (handle.Position + Vector3.new(0, 0.5, 0)) or origin
+	local class = Config.Classes[data.ClassName]
+	TracerRemote:FireAllClients(muzzle, endPosition, class.Color, weaponId, player.UserId)
+
+	if not result then
+		return
+	end
+
+	local hitModel = result.Instance:FindFirstAncestorOfClass("Model")
+	local hitHumanoid = hitModel and hitModel:FindFirstChildOfClass("Humanoid") or nil
+	if not hitHumanoid or hitHumanoid.Health <= 0 then
+		return
+	end
+
+	local victim = Players:GetPlayerFromCharacter(hitModel)
+	-- In Duel si puo colpire solo l'avversario; in lobby solo i bersagli.
+	if victim then
+		if match.Phase ~= "Round" or not isParticipant(player) or victim ~= opponentOf(player) then
+			return
+		end
+	elseif hitModel.Name ~= "PracticeTarget" then
+		return
+	end
+
+	local distance = (result.Position - origin).Magnitude
+	local falloff = 1
+	if distance > weapon.FalloffStart then
+		local alpha = math.clamp(
+			(distance - weapon.FalloffStart) / (weapon.FalloffEnd - weapon.FalloffStart),
+			0, 1)
+		falloff = 1 - alpha * (1 - weapon.MinDamageFactor)
+	end
+
+	-- Danno dall'arma soltanto: nessun moltiplicatore di classe.
+	local damage = weapon.Damage * falloff
+	local isHeadshot = result.Instance.Name == "Head"
+	if isHeadshot then
+		damage = damage * weapon.HeadshotMultiplier
+	end
+
+	local healthDamage = damage
+	if victim then
+		local victimData = playerData[victim]
+		if victimData and victimData.ArmorPoints > 0 then
+			-- Armatura separata: assorbe una quota del danno e si deteriora.
+			local armor = Config.ArmorTiers[victimData.Loadout.ArmorTier]
+			local absorbed = math.min(victimData.ArmorPoints, damage * armor.Absorb)
+			victimData.ArmorPoints = victimData.ArmorPoints - absorbed
+			healthDamage = damage - absorbed
+			syncAttributes(victim)
+			updateSpeed(victim)
+		end
+		hitModel:SetAttribute("LastAttackerUserId", player.UserId)
+	end
+
+	local shownDamage = math.floor(damage + 0.5)
+	local willKill = healthDamage >= hitHumanoid.Health
+	hitHumanoid:TakeDamage(healthDamage)
+	HitMarkerRemote:FireClient(player, shownDamage, isHeadshot, false, willKill)
+end)
+
+print("[PROJECT BOB] Server pronto: Duel, 5 classi da equipaggiamento, peso in kg, drop e raccolta attivi.")
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="8">
+        <Properties>
+          <string name="Name">WeaponFactory</string>
+          <string name="Source"><![CDATA[-- Modello originale dell'Hecate II costruito con Parts.
+-- E un'interpretazione stilizzata per Roblox, non un asset copiato.
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Strings = require(ReplicatedStorage:WaitForChild("BOBShared"):WaitForChild("Strings"))
+
+local WeaponFactory = {}
+
+local BODY = Color3.fromRGB(28, 31, 40)
+local METAL = Color3.fromRGB(62, 70, 88)
+local ACCENT = Color3.fromRGB(0, 229, 255)
+local GRIP = Color3.fromRGB(18, 20, 28)
+
+local function addPart(tool, handle, name, size, offset, color, material, shape)
+	local p = Instance.new("Part")
+	p.Name = name
+	p.Size = size
+	p.CFrame = handle.CFrame * offset
+	p.Color = color
+	p.Material = material or Enum.Material.Metal
+	p.Shape = shape or Enum.PartType.Block
+	p.Anchored = false
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CanTouch = false
+	p.Massless = true
+	p.TopSurface = Enum.SurfaceType.Smooth
+	p.BottomSurface = Enum.SurfaceType.Smooth
+	p.Parent = tool
+
+	local weld = Instance.new("WeldConstraint")
+	weld.Part0 = handle
+	weld.Part1 = p
+	weld.Parent = p
+	return p
+end
+
+local function finishTool(tool, weaponId, weaponConfig)
+	tool:SetAttribute("WeaponId", weaponId)
+	tool:SetAttribute("Slot", weaponConfig.Slot)
+	return tool
+end
+
+function WeaponFactory.CreateHecateII(weaponConfig)
+	local tool = Instance.new("Tool")
+	tool.Name = Strings.T(weaponConfig.NameKey)
+	tool.ToolTip = Strings.T("weapon.tooltip")
+	tool.RequiresHandle = true
+	tool.CanBeDropped = false
+	tool.Grip = CFrame.new(0, -0.15, 0.25)
+
+	local handle = Instance.new("Part")
+	handle.Name = "Handle"
+	handle.Size = Vector3.new(0.28, 0.9, 0.45)
+	handle.CFrame = CFrame.new(0, 0, 0) * CFrame.Angles(math.rad(18), 0, 0)
+	handle.Color = GRIP
+	handle.Material = Enum.Material.SmoothPlastic
+	handle.Anchored = false
+	handle.CanCollide = false
+	handle.CanQuery = false
+	handle.CanTouch = false
+	handle.Massless = true
+	handle.Parent = tool
+
+	-- Ricevitore e corpo principale (la canna punta verso -Z)
+	addPart(tool, handle, "Receiver", Vector3.new(0.42, 0.55, 2.4),
+		CFrame.new(0, 0.42, -0.45), BODY)
+	addPart(tool, handle, "Handguard", Vector3.new(0.38, 0.42, 1.7),
+		CFrame.new(0, 0.42, -2.2), METAL)
+	-- Canna lunga
+	addPart(tool, handle, "Barrel", Vector3.new(3.4, 0.2, 0.2),
+		CFrame.new(0, 0.5, -4.2) * CFrame.Angles(0, math.rad(90), 0),
+		METAL, Enum.Material.Metal, Enum.PartType.Cylinder)
+	-- Freno di bocca
+	addPart(tool, handle, "MuzzleBrake", Vector3.new(0.42, 0.42, 0.85),
+		CFrame.new(0, 0.5, -5.95), BODY)
+	addPart(tool, handle, "MuzzleAccent", Vector3.new(0.46, 0.16, 0.2),
+		CFrame.new(0, 0.5, -6.25), ACCENT, Enum.Material.Neon)
+	-- Ottica
+	addPart(tool, handle, "Scope", Vector3.new(1.35, 0.36, 0.36),
+		CFrame.new(0, 1.02, -0.55) * CFrame.Angles(0, math.rad(90), 0),
+		BODY, Enum.Material.Metal, Enum.PartType.Cylinder)
+	addPart(tool, handle, "ScopeLens", Vector3.new(0.08, 0.3, 0.3),
+		CFrame.new(0, 1.02, -1.24) * CFrame.Angles(0, math.rad(90), 0),
+		ACCENT, Enum.Material.Neon, Enum.PartType.Cylinder)
+	addPart(tool, handle, "ScopeMountFront", Vector3.new(0.16, 0.42, 0.16),
+		CFrame.new(0, 0.78, -0.95), METAL)
+	addPart(tool, handle, "ScopeMountBack", Vector3.new(0.16, 0.42, 0.16),
+		CFrame.new(0, 0.78, -0.15), METAL)
+	-- Calcio
+	addPart(tool, handle, "Stock", Vector3.new(0.36, 0.62, 1.65),
+		CFrame.new(0, 0.34, 1.35) * CFrame.Angles(math.rad(-7), 0, 0), BODY)
+	addPart(tool, handle, "ButtPad", Vector3.new(0.4, 0.95, 0.28),
+		CFrame.new(0, 0.28, 2.18), GRIP)
+	addPart(tool, handle, "CheekRest", Vector3.new(0.42, 0.22, 0.9),
+		CFrame.new(0, 0.72, 1.35), METAL)
+	-- Caricatore
+	addPart(tool, handle, "Magazine", Vector3.new(0.32, 0.95, 0.55),
+		CFrame.new(0, -0.22, -0.75) * CFrame.Angles(math.rad(10), 0, 0), METAL)
+	-- Bipiede
+	addPart(tool, handle, "BipodLeft", Vector3.new(0.12, 1.25, 0.12),
+		CFrame.new(-0.38, -0.25, -3.15) * CFrame.Angles(0, 0, math.rad(24)), METAL)
+	addPart(tool, handle, "BipodRight", Vector3.new(0.12, 1.25, 0.12),
+		CFrame.new(0.38, -0.25, -3.15) * CFrame.Angles(0, 0, math.rad(-24)), METAL)
+	-- Dettagli luminosi in stile BOB
+	addPart(tool, handle, "EnergyStripe", Vector3.new(0.46, 0.1, 1.9),
+		CFrame.new(0, 0.42, -0.5), ACCENT, Enum.Material.Neon)
+	addPart(tool, handle, "BoltHandle", Vector3.new(0.55, 0.14, 0.14),
+		CFrame.new(0.42, 0.42, 0.25), METAL)
+
+	return finishTool(tool, "HecateII", weaponConfig)
+end
+
+-- Modello procedurale per le altre armi: proporzioni e dettagli
+-- cambiano in base a tipo e lunghezza, sempre in stile BOB ciano/magenta.
+function WeaponFactory.CreateWeapon(weaponId, weaponConfig)
+	if weaponId == "HecateII" then
+		return WeaponFactory.CreateHecateII(weaponConfig)
+	end
+
+	local tool = Instance.new("Tool")
+	tool.Name = Strings.T(weaponConfig.NameKey)
+	tool.ToolTip = Strings.T("weapon.tooltip")
+	tool.RequiresHandle = true
+	tool.CanBeDropped = false
+	tool.Grip = CFrame.new(0, -0.12, 0.2)
+
+	local handle = Instance.new("Part")
+	handle.Name = "Handle"
+	handle.Size = Vector3.new(0.26, 0.8, 0.42)
+	handle.CFrame = CFrame.new(0, 0, 0) * CFrame.Angles(math.rad(16), 0, 0)
+	handle.Color = GRIP
+	handle.Material = Enum.Material.SmoothPlastic
+	handle.Anchored = false
+	handle.CanCollide = false
+	handle.CanQuery = false
+	handle.CanTouch = false
+	handle.Massless = true
+	handle.Parent = tool
+
+	local length = weaponConfig.Model.Length
+	local accent = weaponConfig.Model.Accent
+	local isPistol = weaponConfig.Slot == "Secondary"
+
+	-- Corpo / carrello
+	addPart(tool, handle, "Receiver", Vector3.new(0.36, isPistol and 0.34 or 0.48, length * 0.62),
+		CFrame.new(0, 0.38, -length * 0.22), BODY)
+	-- Canna
+	addPart(tool, handle, "Barrel", Vector3.new(length * 0.42, 0.16, 0.16),
+		CFrame.new(0, 0.44, -length * 0.72) * CFrame.Angles(0, math.rad(90), 0),
+		METAL, Enum.Material.Metal, Enum.PartType.Cylinder)
+	-- Volata / silenziatore SMG
+	addPart(tool, handle, "Muzzle", Vector3.new(0.3, 0.3, weaponId == "SMG" and 0.85 or 0.4),
+		CFrame.new(0, 0.44, -length * 0.95), BODY)
+	addPart(tool, handle, "MuzzleAccent", Vector3.new(0.34, 0.12, 0.16),
+		CFrame.new(0, 0.44, -length * 1.02), accent, Enum.Material.Neon)
+	-- Mirino
+	addPart(tool, handle, "Sight", Vector3.new(0.14, 0.34, 0.5),
+		CFrame.new(0, 0.78, -length * 0.28), METAL)
+	addPart(tool, handle, "SightLens", Vector3.new(0.16, 0.2, 0.08),
+		CFrame.new(0, 0.8, -length * 0.52), accent, Enum.Material.Neon)
+	-- Caricatore (a scatola per LMG, curvo per fucili/SMG, nel calcio per pistole)
+	if weaponId == "LMG" then
+		addPart(tool, handle, "BoxMagazine", Vector3.new(0.55, 0.85, 0.8),
+			CFrame.new(0, -0.28, -length * 0.3), METAL)
+		addPart(tool, handle, "BipodLeft", Vector3.new(0.1, 1.1, 0.1),
+			CFrame.new(-0.34, -0.2, -length * 0.68) * CFrame.Angles(0, 0, math.rad(22)), METAL)
+		addPart(tool, handle, "BipodRight", Vector3.new(0.1, 1.1, 0.1),
+			CFrame.new(0.34, -0.2, -length * 0.68) * CFrame.Angles(0, 0, math.rad(-22)), METAL)
+	elseif not isPistol then
+		addPart(tool, handle, "Magazine", Vector3.new(0.3, 0.9, 0.45),
+			CFrame.new(0, -0.25, -length * 0.3) * CFrame.Angles(math.rad(12), 0, 0), METAL)
+	end
+	if not isPistol then
+		-- Calcio e impugnatura anteriore
+		addPart(tool, handle, "Stock", Vector3.new(0.34, 0.55, length * 0.34),
+			CFrame.new(0, 0.3, length * 0.32) * CFrame.Angles(math.rad(-6), 0, 0), BODY)
+		addPart(tool, handle, "Foregrip", Vector3.new(0.24, 0.62, 0.3),
+			CFrame.new(0, -0.05, -length * 0.58) * CFrame.Angles(math.rad(10), 0, 0), GRIP)
+	end
+	-- Striscia luminosa identità BOB
+	addPart(tool, handle, "EnergyStripe", Vector3.new(0.4, 0.09, length * 0.5),
+		CFrame.new(0, 0.38, -length * 0.22), accent, Enum.Material.Neon)
+
+	return finishTool(tool, weaponId, weaponConfig)
+end
+
+return WeaponFactory
+]]></string>
+        </Properties>
+      </Item>
+    </Item>
+  </Item>
+  <Item class="StarterPlayer" referent="9">
+    <Properties>
+      <string name="Name">StarterPlayer</string>
+    </Properties>
+    <Item class="StarterPlayerScripts" referent="10">
+      <Properties>
+        <string name="Name">StarterPlayerScripts</string>
+      </Properties>
+      <Item class="Folder" referent="11">
+        <Properties>
+          <string name="Name">BOBClient</string>
+        </Properties>
+        <Item class="LocalScript" referent="12">
+          <Properties>
+            <string name="Name">Main</string>
+            <string name="Source"><![CDATA[-- PROJECT BOB - client: HUD, mira, input, movimento a inerzia.
+-- Danni/munizioni/stamina restano autoritativi sul server; il client guida
+-- la fisica del proprio personaggio con le curve condivise di Config.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
+local Debris = game:GetService("Debris")
+local RunService = game:GetService("RunService")
+
+local player = Players.LocalPlayer
+local shared = ReplicatedStorage:WaitForChild("BOBShared")
+local Config = require(shared:WaitForChild("Config"))
+local Strings = require(shared:WaitForChild("Strings"))
+
+-- Lingua UI dal file di risorse: inglese predefinito, "auto" segue il giocatore.
+if Config.Language == "auto" then
+	local locale = string.lower(player.LocaleId or "en")
+	Strings.Language = Strings.Languages[string.sub(locale, 1, 2)] and string.sub(locale, 1, 2) or "en"
+else
+	Strings.Language = Config.Language
+end
+local T = Strings.T
+local equipSlot -- assegnata nella sezione input
+local remotes = ReplicatedStorage:WaitForChild("BOBRemotes")
+
+local ShootRemote = remotes:WaitForChild("Shoot")
+local ReloadRemote = remotes:WaitForChild("Reload")
+local UseItemRemote = remotes:WaitForChild("UseItem")
+local SelectClassRemote = remotes:WaitForChild("SelectClass")
+local AimRemote = remotes:WaitForChild("Aim")
+local DodgeRemote = remotes:WaitForChild("Dodge")
+local HitMarkerRemote = remotes:WaitForChild("HitMarker")
+local TracerRemote = remotes:WaitForChild("Tracer")
+local BannerRemote = remotes:WaitForChild("Banner")
+
+local CYAN = Color3.fromRGB(0, 229, 255)
+local MAGENTA = Color3.fromRGB(255, 45, 120)
+local DARK = Color3.fromRGB(16, 20, 34)
+local WHITE = Color3.fromRGB(240, 246, 255)
+local GREY = Color3.fromRGB(165, 178, 205)
+
+-- Niente hotbar di default Roblox: l'ordine delle caselle non e
+-- controllabile e la primaria finiva nella casella 2.
+task.spawn(function()
+	local starterGui = game:GetService("StarterGui")
+	for _ = 1, 10 do
+		local ok = pcall(function()
+			starterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, false)
+		end)
+		if ok then
+			break
+		end
+		task.wait(0.5)
+	end
+end)
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "BOBGui"
+gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true
+gui.Parent = player:WaitForChild("PlayerGui")
+
+local function corner(instance, radius)
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0, radius or 8)
+	c.Parent = instance
+	return c
+end
+
+local function label(parent, name, text, size, position, textSize, color, align)
+	local l = Instance.new("TextLabel")
+	l.Name = name
+	l.Text = text
+	l.Size = size
+	l.Position = position
+	l.BackgroundTransparency = 1
+	l.Font = Enum.Font.GothamBold
+	l.TextSize = textSize
+	l.TextColor3 = color or WHITE
+	l.TextXAlignment = align or Enum.TextXAlignment.Left
+	l.TextStrokeTransparency = 0.55
+	l.Parent = parent
+	return l
+end
+
+local function panel(parent, name, size, position, transparency)
+	local f = Instance.new("Frame")
+	f.Name = name
+	f.Size = size
+	f.Position = position
+	f.BackgroundColor3 = DARK
+	f.BackgroundTransparency = transparency or 0.25
+	f.BorderSizePixel = 0
+	f.Parent = parent
+	corner(f, 10)
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = CYAN
+	stroke.Transparency = 0.55
+	stroke.Thickness = 1
+	stroke.Parent = f
+	return f
+end
+
+-- Pannello classe / equipaggiamento (alto a sinistra)
+local classPanel = panel(gui, "ClassPanel", UDim2.fromOffset(308, 148), UDim2.fromOffset(16, 16))
+local classTitle = label(classPanel, "ClassTitle", "SNIPER", UDim2.new(1, -20, 0, 30),
+	UDim2.fromOffset(12, 6), 22, WHITE)
+local classStats = label(classPanel, "ClassStats", "", UDim2.new(1, -20, 0, 104),
+	UDim2.fromOffset(12, 38), 13.5, GREY)
+classStats.TextYAlignment = Enum.TextYAlignment.Top
+
+-- Selettore classi (sinistra, sotto il pannello)
+local classButtons = {}
+for index, className in ipairs(Config.ClassOrder) do
+	local class = Config.Classes[className]
+	local button = Instance.new("TextButton")
+	button.Name = className .. "Button"
+	button.Size = UDim2.fromOffset(308, 34)
+	button.Position = UDim2.fromOffset(16, 172 + (index - 1) * 40)
+	button.BackgroundColor3 = DARK
+	button.BackgroundTransparency = 0.3
+	button.BorderSizePixel = 0
+	button.Font = Enum.Font.GothamBold
+	button.TextSize = 15
+	button.TextColor3 = WHITE
+	button.Text = class.Icon .. "  " .. class.DisplayName .. "   |   " .. string.format("%.1f kg", Config.GetLoadoutWeightKg(class.Loadout))
+	button.AutoButtonColor = true
+	button.Parent = gui
+	corner(button, 8)
+	local stroke = Instance.new("UIStroke")
+	stroke.Name = "Stroke"
+	stroke.Color = class.Color
+	stroke.Transparency = 0.25
+	stroke.Thickness = 2
+	stroke.Parent = button
+	button.MouseButton1Click:Connect(function()
+		SelectClassRemote:FireServer(className)
+		equipSlot("Primary")
+	end)
+	classButtons[className] = button
+end
+
+-- Punteggio (alto al centro)
+local scoreLabel = label(gui, "Score", "", UDim2.fromOffset(520, 40),
+	UDim2.new(0.5, -260, 0, 14), 24, WHITE, Enum.TextXAlignment.Center)
+
+-- Banner centrale
+local bannerTitle = label(gui, "BannerTitle", "", UDim2.fromOffset(900, 70),
+	UDim2.new(0.5, -450, 0.22, 0), 52, WHITE, Enum.TextXAlignment.Center)
+bannerTitle.Font = Enum.Font.GothamBlack
+local bannerSub = label(gui, "BannerSub", "", UDim2.fromOffset(900, 34),
+	UDim2.new(0.5, -450, 0.22, 72), 20, CYAN, Enum.TextXAlignment.Center)
+
+-- Salute e stamina (basso a sinistra)
+local vitals = panel(gui, "Vitals", UDim2.fromOffset(320, 140), UDim2.new(0, 16, 1, -156))
+label(vitals, "HealthText", T("hud.health"), UDim2.fromOffset(90, 20), UDim2.fromOffset(12, 8), 13, GREY)
+local healthBack = Instance.new("Frame")
+healthBack.Size = UDim2.new(1, -24, 0, 16)
+healthBack.Position = UDim2.fromOffset(12, 28)
+healthBack.BackgroundColor3 = Color3.fromRGB(45, 52, 75)
+healthBack.BorderSizePixel = 0
+healthBack.Parent = vitals
+corner(healthBack, 5)
+local healthFill = Instance.new("Frame")
+healthFill.Size = UDim2.fromScale(1, 1)
+healthFill.BackgroundColor3 = Color3.fromRGB(70, 230, 140)
+healthFill.BorderSizePixel = 0
+healthFill.Parent = healthBack
+corner(healthFill, 5)
+local healthValue = label(vitals, "HealthValue", "100", UDim2.fromOffset(70, 20),
+	UDim2.new(1, -82, 0, 6), 16, WHITE, Enum.TextXAlignment.Right)
+
+label(vitals, "ArmorText", T("hud.armor_points"), UDim2.fromOffset(90, 18), UDim2.fromOffset(12, 50), 12, GREY)
+local armorBack = Instance.new("Frame")
+armorBack.Size = UDim2.new(1, -24, 0, 12)
+armorBack.Position = UDim2.fromOffset(12, 68)
+armorBack.BackgroundColor3 = Color3.fromRGB(45, 52, 75)
+armorBack.BorderSizePixel = 0
+armorBack.Parent = vitals
+corner(armorBack, 5)
+local armorFill = Instance.new("Frame")
+armorFill.Size = UDim2.fromScale(1, 1)
+armorFill.BackgroundColor3 = Color3.fromRGB(80, 160, 255)
+armorFill.BorderSizePixel = 0
+armorFill.Parent = armorBack
+corner(armorFill, 5)
+local armorValue = label(vitals, "ArmorValue", "0", UDim2.fromOffset(90, 18),
+	UDim2.new(1, -102, 0, 50), 13, WHITE, Enum.TextXAlignment.Right)
+label(vitals, "StaminaText", T("hud.stamina"), UDim2.fromOffset(90, 18), UDim2.fromOffset(12, 86), 12, GREY)
+local staminaBack = Instance.new("Frame")
+staminaBack.Size = UDim2.new(1, -24, 0, 10)
+staminaBack.Position = UDim2.fromOffset(12, 104)
+staminaBack.BackgroundColor3 = Color3.fromRGB(45, 52, 75)
+staminaBack.BorderSizePixel = 0
+staminaBack.Parent = vitals
+corner(staminaBack, 5)
+local staminaFill = Instance.new("Frame")
+staminaFill.Size = UDim2.fromScale(1, 1)
+staminaFill.BackgroundColor3 = CYAN
+staminaFill.BorderSizePixel = 0
+staminaFill.Parent = staminaBack
+corner(staminaFill, 5)
+local speedLabel = label(vitals, "SpeedValue", "", UDim2.fromOffset(296, 16),
+	UDim2.fromOffset(12, 120), 12, CYAN)
+
+-- Munizioni e oggetti (basso a destra)
+local ammoPanel = panel(gui, "AmmoPanel", UDim2.fromOffset(300, 128), UDim2.new(1, -316, 1, -144))
+local weaponNameLabel = label(ammoPanel, "WeaponName", "", UDim2.new(1, -20, 0, 24),
+	UDim2.fromOffset(12, 6), 16, MAGENTA, Enum.TextXAlignment.Right)
+local ammoLabel = label(ammoPanel, "Ammo", "5 / 25", UDim2.new(1, -20, 0, 44),
+	UDim2.fromOffset(12, 28), 38, WHITE, Enum.TextXAlignment.Right)
+local weaponIcon = Instance.new("ImageLabel")
+weaponIcon.Name = "WeaponIcon"
+weaponIcon.Size = UDim2.fromOffset(118, 54)
+weaponIcon.Position = UDim2.fromOffset(8, 2)
+weaponIcon.BackgroundTransparency = 1
+weaponIcon.ScaleType = Enum.ScaleType.Fit
+weaponIcon.Visible = false
+weaponIcon.Parent = ammoPanel
+local medikitIcon = Instance.new("ImageLabel")
+medikitIcon.Name = "MedikitIcon"
+medikitIcon.Size = UDim2.fromOffset(26, 26)
+medikitIcon.Position = UDim2.fromOffset(8, 96)
+medikitIcon.BackgroundTransparency = 1
+medikitIcon.ScaleType = Enum.ScaleType.Fit
+medikitIcon.Visible = false
+medikitIcon.Parent = ammoPanel
+local slotsLabel = label(ammoPanel, "Slots", "", UDim2.new(1, -20, 0, 22),
+	UDim2.fromOffset(12, 74), 13, GREY, Enum.TextXAlignment.Right)
+local itemsLabel = label(ammoPanel, "Items", "", UDim2.new(1, -20, 0, 22),
+	UDim2.fromOffset(12, 98), 14, GREY, Enum.TextXAlignment.Right)
+
+label(gui, "Controls", T("hud.controls"),
+	UDim2.fromOffset(980, 24), UDim2.new(0.5, -490, 1, -30), 14, GREY, Enum.TextXAlignment.Center)
+
+-- Mirino collegato al puntatore del mouse (in ottica Scope torna al centro)
+local crosshair = Instance.new("Frame")
+crosshair.Name = "Crosshair"
+crosshair.Size = UDim2.fromOffset(53, 53)
+crosshair.Position = UDim2.new(0.5, -26, 0.5, -26)
+crosshair.BackgroundTransparency = 1
+crosshair.BorderSizePixel = 0
+crosshair.Parent = gui
+local crosshairDot = Instance.new("Frame")
+crosshairDot.Size = UDim2.fromOffset(4, 4)
+crosshairDot.Position = UDim2.fromOffset(24, 24)
+crosshairDot.BackgroundColor3 = CYAN
+crosshairDot.BorderSizePixel = 0
+crosshairDot.Parent = crosshair
+corner(crosshairDot, 2)
+local crosshairLines = {}
+for _, data in ipairs({
+	{ UDim2.fromOffset(16, 2), UDim2.fromOffset(0, 25) },
+	{ UDim2.fromOffset(16, 2), UDim2.fromOffset(37, 25) },
+	{ UDim2.fromOffset(2, 16), UDim2.fromOffset(25, 0) },
+	{ UDim2.fromOffset(2, 16), UDim2.fromOffset(25, 37) },
+}) do
+	local line = Instance.new("Frame")
+	line.Size = data[1]
+	line.Position = data[2]
+	line.BackgroundColor3 = WHITE
+	line.BackgroundTransparency = 0.15
+	line.BorderSizePixel = 0
+	line.Parent = crosshair
+	table.insert(crosshairLines, line)
+end
+
+local hitLabel = label(gui, "HitMarker", "", UDim2.fromOffset(220, 36),
+	UDim2.new(0.5, -110, 0.5, 34), 24, MAGENTA, Enum.TextXAlignment.Center)
+hitLabel.Font = Enum.Font.GothamBlack
+
+-- Ottica da cecchino
+local scope = Instance.new("Frame")
+scope.Name = "Scope"
+scope.Size = UDim2.fromScale(1, 1)
+scope.BackgroundColor3 = Color3.fromRGB(3, 5, 10)
+scope.BackgroundTransparency = 0.45
+scope.Visible = false
+scope.Parent = gui
+local scopeCircle = Instance.new("Frame")
+scopeCircle.Size = UDim2.fromOffset(520, 520)
+scopeCircle.Position = UDim2.new(0.5, -260, 0.5, -260)
+scopeCircle.BackgroundTransparency = 1
+scopeCircle.BorderSizePixel = 0
+scopeCircle.Parent = scope
+corner(scopeCircle, 260)
+local scopeStroke = Instance.new("UIStroke")
+scopeStroke.Color = Color3.fromRGB(5, 8, 16)
+scopeStroke.Thickness = 90
+scopeStroke.Parent = scopeCircle
+for _, data in ipairs({
+	{ UDim2.fromOffset(520, 2), UDim2.new(0.5, -260, 0.5, -1) },
+	{ UDim2.fromOffset(2, 520), UDim2.new(0.5, -1, 0.5, -260) },
+}) do
+	local line = Instance.new("Frame")
+	line.Size = data[1]
+	line.Position = data[2]
+	line.BackgroundColor3 = Color3.fromRGB(5, 8, 16)
+	line.BorderSizePixel = 0
+	line.Parent = scope
+end
+
+-- Pulsanti touch (utili anche da mouse per provare)
+local aiming = false
+local currentSpeed = 0 -- velocita orizzontale effettiva (controller a inerzia)
+local function touchButton(text, offsetX, offsetY, callback)
+	local button = Instance.new("TextButton")
+	button.Size = UDim2.fromOffset(76, 52)
+	button.Position = UDim2.new(1, offsetX, 1, offsetY)
+	button.BackgroundColor3 = DARK
+	button.BackgroundTransparency = 0.35
+	button.BorderSizePixel = 0
+	button.Font = Enum.Font.GothamBlack
+	button.TextSize = 15
+	button.TextColor3 = WHITE
+	button.Text = text
+	button.Parent = gui
+	corner(button, 12)
+	button.MouseButton1Click:Connect(callback)
+	return button
+end
+
+-- Logica di input -----------------------------------------------------------
+local function getHumanoid()
+	local character = player.Character
+	return character and character:FindFirstChildOfClass("Humanoid") or nil
+end
+
+local refreshHud -- assegnata piu sotto, usata da equip/cambio arma
+local toggleCustomPanel = function() end
+
+local function equippedWeapon()
+	local character = player.Character
+	if not character then
+		return nil, nil
+	end
+	for _, child in ipairs(character:GetChildren()) do
+		if child:IsA("Tool") and child:GetAttribute("WeaponId") then
+			local weaponId = child:GetAttribute("WeaponId")
+			return weaponId, Config.Weapons[weaponId]
+		end
+	end
+	return nil, nil
+end
+
+equipSlot = function(slot)
+	task.spawn(function()
+		for _ = 1, 30 do
+			local character = player.Character
+			local humanoid = getHumanoid()
+			if character and humanoid and humanoid.Health > 0 then
+				for _, child in ipairs(character:GetChildren()) do
+					if child:IsA("Tool") and child:GetAttribute("Slot") == slot then
+						if refreshHud then
+							refreshHud()
+						end
+						return
+					end
+				end
+				for _, child in ipairs(player.Backpack:GetChildren()) do
+					if child:IsA("Tool") and child:GetAttribute("Slot") == slot then
+						humanoid:EquipTool(child)
+						task.wait(0.15)
+						if refreshHud then
+							refreshHud()
+						end
+						return
+					end
+				end
+			end
+			task.wait(0.2)
+		end
+	end)
+end
+
+local playShotSound = nil -- assegnata sotto, vicino al tracer
+local lastLocalShotAt = 0
+local function shoot()
+	local character = player.Character
+	local humanoid = getHumanoid()
+	if not character or not humanoid or humanoid.Health <= 0 then
+		return
+	end
+	local _, weapon = equippedWeapon()
+	if not weapon then
+		equipSlot("Primary")
+		return
+	end
+	-- Caricatore vuoto o ricarica in corso: niente sparo, niente suono.
+	local slot = weapon.Slot or "Primary"
+	local ammo = player:GetAttribute(slot .. "Ammo")
+	if (ammo ~= nil and ammo <= 0)
+		or player:GetAttribute(slot .. "Reloading") then
+		return
+	end
+	-- Rispetta la cadenza dell'arma anche per suono/click locali.
+	local now = os.clock()
+	if now - lastLocalShotAt < weapon.FireCooldown then
+		return
+	end
+	lastLocalShotAt = now
+	local camera = Workspace.CurrentCamera
+	if not camera then
+		return
+	end
+	local viewport = camera.ViewportSize
+	-- Il colpo va dove punta il mirino/mouse; con ottica Scope al centro.
+	local aimX, aimY = viewport.X / 2, viewport.Y / 2
+	if not (aiming and weapon.Scope) and UserInputService.MouseEnabled then
+		local mouse = UserInputService:GetMouseLocation()
+		aimX, aimY = mouse.X, mouse.Y
+	end
+	local ray = camera:ViewportPointToRay(aimX, aimY)
+	-- Dispersione dell'arma: mirare la riduce, muoversi la aumenta.
+	-- La precisione viene dall'arma e dalla situazione, non dalla classe.
+	local spread = aiming and weapon.SpreadAim or weapon.SpreadHip
+	-- Stabilita: da fermi/mirando si stringe, a piena velocita si allarga.
+	if aiming then
+		spread = spread * (0.65 + currentSpeed / 26 * 0.45)
+	else
+		spread = spread * (0.8 + currentSpeed / 26 * 0.75)
+	end
+	local direction = ray.Direction
+	-- Niente spari all'indietro: la direzione viene limitata a 80 gradi
+	-- rispetto a dove guarda il personaggio.
+	local root = character:FindFirstChild("HumanoidRootPart")
+	if root then
+		local facing = Vector3.new(root.CFrame.LookVector.X, 0,
+			root.CFrame.LookVector.Z)
+		local flat = Vector3.new(direction.X, 0, direction.Z)
+		if facing.Magnitude > 0.01 and flat.Magnitude > 0.01 then
+			facing = facing.Unit
+			local flatUnit = flat.Unit
+			local maxDot = math.cos(math.rad(80))
+			if facing:Dot(flatUnit) < maxDot then
+				local side = facing:Cross(flatUnit).Y >= 0 and 1 or -1
+				local clamped = facing * maxDot
+					+ Vector3.new(-facing.Z, 0, facing.X)
+						* (side * math.sin(math.rad(80)))
+				direction = (clamped * flat.Magnitude
+					+ Vector3.new(0, direction.Y, 0)).Unit
+			end
+		end
+	end
+	if spread > 0 then
+		local pitch = math.rad((math.random() * 2 - 1) * spread)
+		local yaw = math.rad((math.random() * 2 - 1) * spread)
+		direction = (CFrame.lookAt(Vector3.zero, direction)
+			* CFrame.Angles(pitch, yaw, 0)).LookVector
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { character }
+	params.IgnoreWater = true
+	local result = Workspace:Raycast(ray.Origin, direction * weapon.Range, params)
+	local target = result and result.Position or (ray.Origin + direction * weapon.Range)
+	ShootRemote:FireServer(target)
+	-- Suono immediato per chi spara: niente ritardo da server/caricamento.
+	if playShotSound then
+		local weaponId = equippedWeapon()
+		local root = character:FindFirstChild("HumanoidRootPart")
+		local origin = root and root.Position or ray.Origin
+		playShotSound(origin, weaponId, true)
+	end
+end
+
+local mouseHeld = false
+local function startFiring()
+	mouseHeld = true
+	shoot()
+	task.spawn(function()
+		while mouseHeld do
+			local _, weapon = equippedWeapon()
+			if not weapon or not weapon.Automatic then
+				break
+			end
+			task.wait(weapon.FireCooldown)
+			if mouseHeld then
+				shoot()
+			end
+		end
+	end)
+end
+
+-- In mira l'avatar scompare (solo per chi gioca): resta l'arma in prima
+-- persona, o solo l'ottica per le armi con Scope.
+local function setAvatarHidden(hidden, hideWeapon)
+	local character = player.Character
+	if not character then
+		return
+	end
+	for _, descendant in ipairs(character:GetDescendants()) do
+		if descendant:IsA("BasePart") then
+			local inTool = descendant:FindFirstAncestorOfClass("Tool") ~= nil
+			-- Al ripristino (hidden=false) vanno toccate tutte le parti,
+			-- arma inclusa, altrimenti resta invisibile dopo lo Scope.
+			if not hidden or not inTool or hideWeapon then
+				descendant.LocalTransparencyModifier = hidden and 1 or 0
+			end
+		end
+	end
+end
+
+-- Zoom salvato prima della mira e ripristinato all'uscita.
+local savedZoomDistance = nil
+local savedFieldOfView = nil
+local zoomRestoreToken = 0
+local defaultMinZoom = player.CameraMinZoomDistance
+local defaultMaxZoom = player.CameraMaxZoomDistance
+
+local function aimWeapon()
+	local _, weapon = equippedWeapon()
+	if weapon then
+		return weapon
+	end
+	local primaryId = player:GetAttribute("PrimaryWeaponId")
+	return primaryId and Config.Weapons[primaryId] or nil
+end
+
+local function setAim(value)
+	local wasAiming = aiming
+	local weapon = aimWeapon()
+	-- Per ora il tasto destro attiva la mira solo per il fucile da
+	-- cecchino (Scope): per le altre armi nessun effetto.
+	if value and not (weapon and weapon.Scope) then
+		if wasAiming then
+			setAim(false)
+		end
+		return
+	end
+	aiming = value
+	if value and not equippedWeapon() then
+		-- Arma non ancora in mano: equipaggiala e rinfresca la mira
+		-- appena arriva, cosi il mirino custom appare subito.
+		equipSlot("Primary")
+		task.delay(0.3, function()
+			if aiming then
+				setAim(true)
+			end
+		end)
+	end
+	scope.Visible = value and weapon ~= nil and weapon.Scope == true
+	AimRemote:FireServer(value)
+	local camera = Workspace.CurrentCamera
+	if value and not wasAiming and camera then
+		-- Salva livello di zoom (distanza telecamera-personaggio) e FOV.
+		local character = player.Character
+		local root = character and character:FindFirstChild("HumanoidRootPart")
+		if root then
+			savedZoomDistance = (camera.CFrame.Position - root.Position).Magnitude
+		end
+		savedFieldOfView = camera.FieldOfView
+	end
+	if camera then
+		camera.FieldOfView = value and (weapon and weapon.AimFov or 52)
+			or (savedFieldOfView or 70)
+	end
+	if not value and wasAiming and savedZoomDistance then
+		-- Ripristina lo zoom: forza min=max alla distanza salvata per un
+		-- istante, poi rimette i limiti normali della rotella.
+		zoomRestoreToken = zoomRestoreToken + 1
+		local token = zoomRestoreToken
+		local distance = math.clamp(savedZoomDistance,
+			defaultMinZoom, defaultMaxZoom)
+		player.CameraMinZoomDistance = distance
+		player.CameraMaxZoomDistance = distance
+		task.delay(0.1, function()
+			if zoomRestoreToken == token and not aiming then
+				player.CameraMinZoomDistance = defaultMinZoom
+				player.CameraMaxZoomDistance = defaultMaxZoom
+			end
+		end)
+		savedZoomDistance = nil
+		savedFieldOfView = nil
+	end
+	UserInputService.MouseDeltaSensitivity = value and (weapon and weapon.Scope and 0.35 or 0.6) or 1
+	-- Il mirino segue il puntatore del mouse, che resta libero.
+	-- Solo con ottica Scope: mouse bloccato al centro e prima persona.
+	local scoped = value and weapon ~= nil and weapon.Scope == true
+	if UserInputService.MouseEnabled then
+		UserInputService.MouseBehavior = scoped
+			and Enum.MouseBehavior.LockCenter or Enum.MouseBehavior.Default
+		UserInputService.MouseIconEnabled = not scoped
+	end
+	-- In mira l'avatar scompare per chi gioca (con Scope anche l'arma).
+	-- Telecamera sulla spalla destra: il personaggio non sta sotto il mirino.
+	player.CameraMode = scoped and Enum.CameraMode.LockFirstPerson
+		or Enum.CameraMode.Classic
+	setAvatarHidden(value, scoped)
+	local humanoid = getHumanoid()
+	if humanoid then
+		humanoid.CameraOffset = scoped and Vector3.zero
+			or Vector3.new(2.2, 1.4, 0)
+	end
+end
+
+-- Il mirino segue il mouse; diventa rosso quando il puntatore e oltre
+-- il limite di 80 gradi (lo sparo verrebbe deviato, mai all'indietro).
+RunService.RenderStepped:Connect(function()
+	local weapon = aimWeapon()
+	local scoped = aiming and weapon ~= nil and weapon.Scope == true
+	local camera = Workspace.CurrentCamera
+	if scoped or not UserInputService.MouseEnabled or not camera then
+		crosshair.Visible = true
+		local viewport = camera and camera.ViewportSize or Vector2.new(800, 600)
+		crosshair.Position = UDim2.fromOffset(viewport.X / 2 - 26,
+			viewport.Y / 2 - 26)
+		crosshairDot.BackgroundColor3 = CYAN
+		return
+	end
+	local mouse = UserInputService:GetMouseLocation()
+	local viewport = camera.ViewportSize
+	-- Cursore fuori dalla finestra di gioco: mirino nascosto.
+	crosshair.Visible = mouse.X >= 0 and mouse.Y >= 0
+		and mouse.X <= viewport.X and mouse.Y <= viewport.Y
+	crosshair.Position = UDim2.fromOffset(
+		math.clamp(mouse.X, 0, viewport.X) - 26,
+		math.clamp(mouse.Y, 0, viewport.Y) - 26)
+	local blocked = false
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if root then
+		local ray = camera:ViewportPointToRay(mouse.X, mouse.Y)
+		local facing = Vector3.new(root.CFrame.LookVector.X, 0,
+			root.CFrame.LookVector.Z)
+		local flat = Vector3.new(ray.Direction.X, 0, ray.Direction.Z)
+		if facing.Magnitude > 0.01 and flat.Magnitude > 0.01 then
+			blocked = facing.Unit:Dot(flat.Unit) < math.cos(math.rad(80))
+		end
+	end
+	crosshairDot.BackgroundColor3 = blocked
+		and Color3.fromRGB(255, 70, 85) or CYAN
+	for _, line in ipairs(crosshairLines) do
+		line.BackgroundColor3 = blocked
+			and Color3.fromRGB(255, 70, 85) or WHITE
+	end
+end)
+
+-- Movimento a inerzia (niente tasto Sprint) --------------------------------
+-- Parte a StartSpeed, accelera da solo fino a MaxSpeed (da peso), conserva
+-- la velocita nelle correzioni leggere, frena in curva stretta/inversione e
+-- decelera rilasciando il comando. Mirando tetto e accelerazione calano.
+-- A stamina esaurita il tetto torna alla camminata (WalkSpeed).
+local momentum = Vector3.zero -- velocita orizzontale desiderata
+local lastRootPosition = nil
+local lastDodgeAt = 0
+local speedLabelTimer = 0
+
+local function movementForWeight()
+	return Config.GetMovement(player:GetAttribute("WeightKg") or 15)
+end
+
+RunService.Heartbeat:Connect(function(dt)
+	local character = player.Character
+	local humanoid = getHumanoid()
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if not humanoid or not root or humanoid.Health <= 0 then
+		momentum = Vector3.zero
+		currentSpeed = 0
+		return
+	end
+	-- Teletrasporti (spawn/lobby): niente inerzia ereditata.
+	if lastRootPosition and (root.Position - lastRootPosition).Magnitude > 30 then
+		momentum = Vector3.zero
+	end
+	lastRootPosition = root.Position
+
+	local movement = movementForWeight()
+	local frozen = player:GetAttribute("Frozen") == true
+	local desired = humanoid.MoveDirection
+	desired = Vector3.new(desired.X, 0, desired.Z)
+	local inputMagnitude = math.min(desired.Magnitude, 1)
+	local airborne = humanoid:GetState() == Enum.HumanoidStateType.Freefall
+
+	if frozen then
+		momentum = Vector3.zero
+	elseif inputMagnitude < 0.1 then
+		-- Arresto progressivo: chi e pesante conserva piu inerzia.
+		local speed = momentum.Magnitude
+		if speed > 0 then
+			local decel = airborne and movement.StopDecel * 0.15 or movement.StopDecel
+			local newSpeed = math.max(0, speed - decel * dt)
+			momentum = momentum.Unit * newSpeed
+		end
+	else
+		local direction = desired.Unit
+		local cap = movement.MaxSpeed
+		local accel = movement.Acceleration
+		if aiming then
+			cap = math.min(cap, movement.AimMaxSpeed)
+			accel = accel * movement.AimAccelFactor
+		end
+		if (player:GetAttribute("Stamina") or 0) <= 0 then
+			cap = math.min(cap, movement.WalkSpeed)
+		end
+		cap = cap * inputMagnitude
+		if momentum.Magnitude < movement.StartSpeed and not airborne then
+			momentum = direction * math.min(movement.StartSpeed, cap)
+		else
+			-- Modello polare: direzione e modulo evolvono separatamente.
+			-- La correzione leggera (W -> W+A) conserva ~90% della velocita,
+			-- la curva a 90 gradi ~75%, l'inversione a 180 frena forte
+			-- (fino a circa meta velocita) prima di riaccelerare: chi e
+			-- pesante ruota piu piano e recupera piu lentamente (inerzia).
+			local speed = momentum.Magnitude
+			local currentDirection = speed > 0.1 and momentum.Unit or direction
+			local dot = math.clamp(currentDirection:Dot(direction), -1, 1)
+			local angle = math.acos(dot)
+			local omega = math.rad(math.clamp(
+				movement.TurnRate - speed * 2.4, 70, 220))
+			if airborne then
+				omega = omega * 0.35
+				accel = accel * 0.35
+			end
+			local newDirection = direction
+			if angle > 0.001 then
+				local alpha = math.min(1, omega * dt / angle)
+				newDirection = currentDirection:Lerp(direction, alpha).Unit
+			end
+			local retention = 1 - 0.78 * (angle / math.pi) ^ 1.25
+			local targetSpeed = cap * retention
+			if speed > targetSpeed then
+				speed = math.max(targetSpeed, speed - movement.TurnBrake * dt)
+			else
+				speed = math.min(targetSpeed, speed + accel * dt)
+			end
+			momentum = newDirection * speed
+		end
+	end
+
+	currentSpeed = momentum.Magnitude
+	-- Applica il momentum con il movimento nativo dell'Humanoid:
+	-- WalkSpeed = velocita istantanea, direzione = vettore momentum.
+	-- (Piu affidabile di un constraint LinearVelocity creato dal client.)
+	humanoid.WalkSpeed = currentSpeed
+	if currentSpeed > 0.1 then
+		humanoid:Move(momentum.Unit, false)
+	else
+		humanoid:Move(Vector3.zero, false)
+	end
+	speedLabelTimer = speedLabelTimer + dt
+	if speedLabelTimer >= 0.1 then
+		speedLabelTimer = 0
+		speedLabel.Text = T("hud.speed", {
+			speed = string.format("%.0f", currentSpeed),
+			max = string.format("%.0f", movement.MaxSpeed),
+		})
+	end
+end)
+
+local function dodge()
+	local humanoid = getHumanoid()
+	if not humanoid or player:GetAttribute("Frozen") then
+		return
+	end
+	local movement = movementForWeight()
+	if os.clock() - lastDodgeAt < movement.DodgeCooldown then
+		return
+	end
+	if (player:GetAttribute("Stamina") or 0) < 25 then
+		return
+	end
+	local direction = humanoid.MoveDirection
+	if direction.Magnitude < 0.1 and Workspace.CurrentCamera then
+		direction = Workspace.CurrentCamera.CFrame.LookVector
+	end
+	local flat = Vector3.new(direction.X, 0, direction.Z)
+	if flat.Magnitude < 0.1 then
+		return
+	end
+	lastDodgeAt = os.clock()
+	DodgeRemote:FireServer(direction)
+	-- La schivata entra nel momentum: poi l'inerzia la smorza con le
+	-- stesse regole dei cambi di direzione.
+	momentum = flat.Unit * math.max(currentSpeed, movement.DodgePower * 0.75)
+end
+
+touchButton(T("hud.fire"), -92, -220, shoot)
+touchButton(T("hud.aim"), -176, -220, function()
+	setAim(not aiming)
+end)
+touchButton(T("hud.dodge"), -92, -284, dodge)
+touchButton(T("hud.reload"), -176, -284, function()
+	ReloadRemote:FireServer()
+end)
+
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+	if gameProcessed then
+		return
+	end
+	if input.UserInputType == Enum.UserInputType.MouseButton1 then
+		startFiring()
+	elseif input.UserInputType == Enum.UserInputType.MouseButton2 then
+		setAim(true)
+	elseif input.KeyCode == Enum.KeyCode.One then
+		equipSlot("Primary")
+	elseif input.KeyCode == Enum.KeyCode.Two then
+		equipSlot("Secondary")
+	elseif input.KeyCode == Enum.KeyCode.C then
+		toggleCustomPanel()
+	elseif input.KeyCode == Enum.KeyCode.R then
+		ReloadRemote:FireServer()
+	elseif input.KeyCode == Enum.KeyCode.H then
+		UseItemRemote:FireServer("Medikit")
+	elseif input.KeyCode == Enum.KeyCode.G then
+		UseItemRemote:FireServer("Food")
+	elseif input.KeyCode == Enum.KeyCode.Q then
+		dodge()
+	end
+end)
+
+UserInputService.InputEnded:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 then
+		mouseHeld = false
+	elseif input.UserInputType == Enum.UserInputType.MouseButton2 then
+		setAim(false)
+	end
+end)
+
+-- Se il cursore esce dalla finestra o la finestra perde il focus, il
+-- rilascio del tasto potrebbe non arrivare: chiudi fuoco e mira (con
+-- ripristino dello zoom) invece di restare bloccati in modalita mirino.
+UserInputService.WindowFocusReleased:Connect(function()
+	mouseHeld = false
+	if aiming then
+		setAim(false)
+	end
+end)
+
+-- Caselle inventario BOB: [1] primaria sempre, [2] secondaria sempre.
+local function makeSlotBox(index, xOffset)
+	local box = Instance.new("TextLabel")
+	box.Name = "WeaponSlot" .. index
+	box.Size = UDim2.fromOffset(190, 44)
+	box.Position = UDim2.new(0.5, xOffset, 1, -118)
+	box.BackgroundColor3 = DARK
+	box.BackgroundTransparency = 0.35
+	box.BorderSizePixel = 0
+	box.Font = Enum.Font.GothamBold
+	box.TextSize = 15
+	box.TextColor3 = WHITE
+	box.Text = "[" .. index .. "]"
+	box.Parent = gui
+	corner(box, 8)
+	return box
+end
+local slot1Box = makeSlotBox(1, -196)
+local slot2Box = makeSlotBox(2, 6)
+local ACTIVE_RED = Color3.fromRGB(255, 70, 85)
+
+-- Aggiornamento HUD ----------------------------------------------------------
+refreshHud = function()
+	local className = player:GetAttribute("ClassName") or Config.DefaultClass
+	local class = Config.Classes[className]
+	local function weaponName(weaponId)
+		local weapon = weaponId and Config.Weapons[weaponId]
+		return weapon and T(weapon.NameKey) or T("hud.none")
+	end
+	if class then
+		classTitle.Text = string.upper(class.DisplayName)
+			.. (player:GetAttribute("IsCustom") and " *" or "")
+		classTitle.TextColor3 = class.Color
+		local armorTier = player:GetAttribute("ArmorTier") or "None"
+		classStats.Text = T("hud.stats", {
+				attack = class.Stats.Attack, defense = class.Stats.Defense,
+				mobility = class.Stats.Mobility, accuracy = class.Stats.Accuracy,
+				support = class.Stats.Support,
+			}) .. "\n"
+			.. T("hud.weight") .. " " .. string.format("%.1f kg", player:GetAttribute("WeightKg") or 0)
+			.. " / " .. tostring(player:GetAttribute("CapacityKg") or Config.InventoryCapacityKg) .. " kg"
+			.. " (" .. T(player:GetAttribute("WeightTier") or "weight.medium") .. ")\n"
+			.. "[1] " .. weaponName(player:GetAttribute("PrimaryWeaponId"))
+			.. "  |  [2] " .. weaponName(player:GetAttribute("SecondaryWeaponId")) .. "\n"
+			.. T(Config.ArmorTiers[armorTier].NameKey) .. "\n"
+			.. T(class.DescriptionKey)
+	end
+	for name, button in pairs(classButtons) do
+		button.BackgroundTransparency = name == className and 0.05 or 0.3
+	end
+
+	local stamina = player:GetAttribute("Stamina") or 0
+	local maxStamina = math.max(1, player:GetAttribute("MaxStamina") or 1)
+	staminaFill.Size = UDim2.fromScale(math.clamp(stamina / maxStamina, 0, 1), 1)
+
+	local armorPoints = player:GetAttribute("ArmorPoints") or 0
+	local maxArmor = math.max(1, player:GetAttribute("MaxArmorPoints") or 0)
+	armorFill.Size = UDim2.fromScale(math.clamp(armorPoints / maxArmor, 0, 1), 1)
+	armorValue.Text = tostring(armorPoints) .. " / " .. tostring(player:GetAttribute("MaxArmorPoints") or 0)
+
+	local equippedId = equippedWeapon()
+	local slotPrefix = "Primary"
+	if equippedId and equippedId == player:GetAttribute("SecondaryWeaponId") then
+		slotPrefix = "Secondary"
+	end
+	local currentId = player:GetAttribute(slotPrefix .. "WeaponId")
+	weaponNameLabel.Text = string.upper(weaponName(currentId))
+	local ammo = player:GetAttribute(slotPrefix .. "Ammo") or 0
+	local reserve = player:GetAttribute(slotPrefix .. "Reserve") or 0
+	if player:GetAttribute(slotPrefix .. "Reloading") then
+		ammoLabel.Text = T("hud.reloading")
+		ammoLabel.TextColor3 = CYAN
+	else
+		ammoLabel.Text = tostring(ammo) .. " / " .. tostring(reserve)
+		ammoLabel.TextColor3 = ammo == 0 and MAGENTA or WHITE
+	end
+	slot1Box.Text = "[1] " .. string.upper(weaponName(player:GetAttribute("PrimaryWeaponId")))
+	slot2Box.Text = "[2] " .. string.upper(weaponName(player:GetAttribute("SecondaryWeaponId")))
+	local equippedWeaponId = equippedWeapon()
+	local equippedSlot = nil
+	if equippedWeaponId
+		and equippedWeaponId == player:GetAttribute("PrimaryWeaponId") then
+		equippedSlot = "Primary"
+	elseif equippedWeaponId
+		and equippedWeaponId == player:GetAttribute("SecondaryWeaponId") then
+		equippedSlot = "Secondary"
+	end
+	-- Arma attiva in rosso, le altre in bianco. Niente outline.
+	slot1Box.TextColor3 = equippedSlot == "Primary" and ACTIVE_RED or WHITE
+	slot2Box.TextColor3 = equippedSlot == "Secondary" and ACTIVE_RED or WHITE
+	slotsLabel.Text = "[1] " .. tostring(player:GetAttribute("PrimaryAmmo") or 0)
+		.. "+" .. tostring(player:GetAttribute("PrimaryReserve") or 0)
+		.. "   [2] " .. tostring(player:GetAttribute("SecondaryAmmo") or 0)
+		.. "+" .. tostring(player:GetAttribute("SecondaryReserve") or 0)
+	local iconId = equippedId and Config.Icons[equippedId] or ""
+	weaponIcon.Image = iconId
+	weaponIcon.Visible = iconId ~= ""
+	medikitIcon.Image = Config.Icons.Medikit
+	medikitIcon.Visible = Config.Icons.Medikit ~= ""
+	itemsLabel.Text = T("hud.medikit") .. " [H]: " .. tostring(player:GetAttribute("Medikits") or 0)
+		.. "   " .. T("hud.food") .. " [G]: " .. tostring(player:GetAttribute("Food") or 0)
+
+	local opponentName = player:GetAttribute("OpponentName") or "-"
+	if opponentName ~= "-" then
+		scoreLabel.Text = T("hud.you") .. " " .. tostring(player:GetAttribute("Score") or 0)
+			.. "  -  " .. tostring(player:GetAttribute("OpponentScore") or 0)
+			.. " " .. string.upper(opponentName)
+	else
+		scoreLabel.Text = ""
+	end
+end
+
+for _, attribute in ipairs({
+	"ClassName", "IsCustom", "WeightKg", "CapacityKg", "WeightTier",
+	"ArmorTier", "ArmorPoints", "MaxArmorPoints", "Stamina", "MaxStamina",
+	"PrimaryWeaponId", "PrimaryAmmo", "PrimaryReserve", "PrimaryReloading",
+	"SecondaryWeaponId", "SecondaryAmmo", "SecondaryReserve", "SecondaryReloading",
+	"Medikits", "Food", "Score", "OpponentScore", "OpponentName",
+}) do
+	player:GetAttributeChangedSignal(attribute):Connect(refreshHud)
+end
+player:GetAttributeChangedSignal("ClassName"):Connect(function() equipSlot("Primary") end)
+
+-- Se un'arma arriva nello zaino mentre le mani sono vuote (spawn o
+-- cambio classe), equipaggia la primaria: il modello deve comparire.
+local backpack = player:WaitForChild("Backpack")
+backpack.ChildAdded:Connect(function(child)
+	if child:IsA("Tool") and not equippedWeapon() then
+		task.defer(function()
+			if not equippedWeapon() then
+				equipSlot("Primary")
+			end
+		end)
+	end
+end)
+
+local function bindCharacter(character)
+	local humanoid = character:WaitForChild("Humanoid")
+	humanoid.CameraOffset = Vector3.new(2.2, 1.4, 0)
+	momentum = Vector3.zero
+	currentSpeed = 0
+	lastRootPosition = nil
+	local function refreshHealth()
+		local ratio = math.clamp(humanoid.Health / math.max(1, humanoid.MaxHealth), 0, 1)
+		healthFill.Size = UDim2.fromScale(ratio, 1)
+		healthFill.BackgroundColor3 = ratio > 0.35
+			and Color3.fromRGB(70, 230, 140) or Color3.fromRGB(255, 70, 85)
+		healthValue.Text = tostring(math.ceil(humanoid.Health))
+	end
+	humanoid.HealthChanged:Connect(refreshHealth)
+	character.ChildAdded:Connect(function(child)
+		if child:IsA("Tool") then
+			if refreshHud then
+				task.defer(refreshHud)
+			end
+			if aiming then
+				task.defer(function()
+					if aiming then
+						setAim(true)
+					end
+				end)
+			end
+		end
+	end)
+	refreshHealth()
+	equipSlot("Primary")
+end
+
+if player.Character then
+	bindCharacter(player.Character)
+end
+player.CharacterAdded:Connect(bindCharacter)
+refreshHud()
+
+-- Editor loadout personalizzato ----------------------------------------------
+-- La classe e il punto di partenza: qui cambi armi, armatura e risorse
+-- rispettando la capacita di inventario. Il server valida tutto.
+local customPanel = panel(gui, "CustomPanel", UDim2.fromOffset(368, 500),
+	UDim2.new(0.5, -184, 0.5, -250), 0.08)
+customPanel.Visible = false
+customPanel.ZIndex = 5
+label(customPanel, "CustomTitle", T("hud.loadout"), UDim2.new(1, -24, 0, 34),
+	UDim2.fromOffset(14, 10), 24, WHITE)
+local customNote = label(customPanel, "CustomNote", T("hud.preset_note"),
+	UDim2.new(1, -24, 0, 36), UDim2.fromOffset(14, 44), 12.5, GREY)
+customNote.TextWrapped = true
+customNote.TextYAlignment = Enum.TextYAlignment.Top
+
+local custom = {}
+local customRows = {}
+local function customRow(key, labelText, y)
+	label(customPanel, key .. "Label", labelText, UDim2.fromOffset(150, 30),
+		UDim2.fromOffset(14, y), 14, GREY)
+	local button = Instance.new("TextButton")
+	button.Name = key .. "Button"
+	button.Size = UDim2.fromOffset(188, 34)
+	button.Position = UDim2.fromOffset(166, y - 2)
+	button.BackgroundColor3 = Color3.fromRGB(30, 38, 60)
+	button.BorderSizePixel = 0
+	button.Font = Enum.Font.GothamBold
+	button.TextSize = 14
+	button.TextColor3 = WHITE
+	button.AutoButtonColor = true
+	button.ZIndex = 6
+	button.Parent = customPanel
+	corner(button, 8)
+	customRows[key] = button
+	return button
+end
+
+local primaryRow = customRow("Primary", T("hud.primary"), 92)
+local secondaryRow = customRow("Secondary", T("hud.secondary"), 138)
+local armorRow = customRow("Armor", T("hud.armor"), 184)
+local medikitRow = customRow("Medikits", T("hud.medikit"), 230)
+local foodRow = customRow("Food", T("hud.food"), 276)
+local reserveRow = customRow("Reserve", T("hud.reserve_ammo"), 322)
+local customWeightLabel = label(customPanel, "CustomWeight", "",
+	UDim2.new(1, -24, 0, 30), UDim2.fromOffset(14, 368), 17, CYAN,
+	Enum.TextXAlignment.Center)
+
+local function nextInList(list, current)
+	for index, entry in ipairs(list) do
+		if entry == current then
+			return list[(index % #list) + 1]
+		end
+	end
+	return list[1]
+end
+
+local function refreshCustom()
+	local function weaponName(weaponId)
+		local weapon = weaponId and weaponId ~= "" and Config.Weapons[weaponId]
+		return weapon and T(weapon.NameKey) or T("hud.none")
+	end
+	primaryRow.Text = weaponName(custom.Primary)
+	secondaryRow.Text = weaponName(custom.Secondary)
+	armorRow.Text = T(Config.ArmorTiers[custom.ArmorTier].NameKey)
+	medikitRow.Text = tostring(custom.Medikits)
+	foodRow.Text = tostring(custom.Food)
+	reserveRow.Text = tostring(custom.PrimaryReserve)
+	local weight = Config.GetLoadoutWeightKg({
+		Primary = custom.Primary,
+		Secondary = custom.Secondary ~= "" and custom.Secondary or nil,
+		ArmorTier = custom.ArmorTier,
+		Medikits = custom.Medikits,
+		Food = custom.Food,
+		PrimaryReserve = custom.PrimaryReserve,
+		SecondaryReserve = custom.SecondaryReserve,
+	})
+	local over = weight > Config.InventoryCapacityKg
+	customWeightLabel.Text = T("hud.weight") .. " " .. string.format("%.1f kg", weight)
+		.. " / " .. T("hud.capacity") .. " " .. Config.InventoryCapacityKg .. " kg"
+		.. (over and ("  -  " .. T("hud.over_capacity")) or "")
+	customWeightLabel.TextColor3 = over and MAGENTA or CYAN
+	return weight
+end
+
+primaryRow.MouseButton1Click:Connect(function()
+	custom.Primary = nextInList(Config.PrimaryOrder, custom.Primary)
+	custom.PrimaryReserve = Config.Weapons[custom.Primary].DefaultReserve
+	refreshCustom()
+end)
+secondaryRow.MouseButton1Click:Connect(function()
+	local options = { "" }
+	for _, weaponId in ipairs(Config.SecondaryOrder) do
+		table.insert(options, weaponId)
+	end
+	custom.Secondary = nextInList(options, custom.Secondary)
+	custom.SecondaryReserve = custom.Secondary ~= ""
+		and Config.Weapons[custom.Secondary].DefaultReserve or 0
+	refreshCustom()
+end)
+armorRow.MouseButton1Click:Connect(function()
+	custom.ArmorTier = nextInList(Config.ArmorOrder, custom.ArmorTier)
+	refreshCustom()
+end)
+medikitRow.MouseButton1Click:Connect(function()
+	custom.Medikits = (custom.Medikits + 1) % (Config.Items.Medikit.MaxCount + 1)
+	refreshCustom()
+end)
+foodRow.MouseButton1Click:Connect(function()
+	custom.Food = (custom.Food + 1) % (Config.Items.Food.MaxCount + 1)
+	refreshCustom()
+end)
+reserveRow.MouseButton1Click:Connect(function()
+	local maxReserve = Config.Weapons[custom.Primary].MaxReserve
+	local steps = { 0, 25, 50, 90, 120, 180, 240, 360, 450 }
+	local nextValue = 0
+	for _, step in ipairs(steps) do
+		if step > custom.PrimaryReserve and step <= maxReserve then
+			nextValue = step
+			break
+		end
+	end
+	custom.PrimaryReserve = nextValue
+	refreshCustom()
+end)
+
+local applyButton = Instance.new("TextButton")
+applyButton.Size = UDim2.fromOffset(164, 42)
+applyButton.Position = UDim2.fromOffset(14, 412)
+applyButton.BackgroundColor3 = Color3.fromRGB(0, 140, 170)
+applyButton.BorderSizePixel = 0
+applyButton.Font = Enum.Font.GothamBlack
+applyButton.TextSize = 17
+applyButton.TextColor3 = WHITE
+applyButton.Text = T("hud.apply")
+applyButton.ZIndex = 6
+applyButton.Parent = customPanel
+corner(applyButton, 10)
+applyButton.MouseButton1Click:Connect(function()
+	if refreshCustom() > Config.InventoryCapacityKg then
+		return
+	end
+	local className = player:GetAttribute("ClassName") or Config.DefaultClass
+	SelectClassRemote:FireServer(className, custom)
+	customPanel.Visible = false
+	equipSlot("Primary")
+end)
+
+local closeButton = Instance.new("TextButton")
+closeButton.Size = UDim2.fromOffset(164, 42)
+closeButton.Position = UDim2.fromOffset(190, 412)
+closeButton.BackgroundColor3 = Color3.fromRGB(52, 63, 92)
+closeButton.BorderSizePixel = 0
+closeButton.Font = Enum.Font.GothamBold
+closeButton.TextSize = 16
+closeButton.TextColor3 = WHITE
+closeButton.Text = T("hud.close")
+closeButton.ZIndex = 6
+closeButton.Parent = customPanel
+corner(closeButton, 10)
+closeButton.MouseButton1Click:Connect(function()
+	customPanel.Visible = false
+end)
+
+toggleCustomPanel = function()
+	if customPanel.Visible then
+		customPanel.Visible = false
+		return
+	end
+	custom = {
+		Primary = player:GetAttribute("PrimaryWeaponId"),
+		Secondary = player:GetAttribute("SecondaryWeaponId") or "",
+		ArmorTier = player:GetAttribute("ArmorTier") or "Light",
+		Medikits = player:GetAttribute("Medikits") or 0,
+		Food = player:GetAttribute("Food") or 0,
+		PrimaryReserve = player:GetAttribute("PrimaryReserve") or 0,
+		SecondaryReserve = player:GetAttribute("SecondaryReserve") or 0,
+	}
+	if not custom.Primary or custom.Primary == "" then
+		local class = Config.Classes[player:GetAttribute("ClassName") or Config.DefaultClass]
+		custom.Primary = class.Loadout.Primary
+		custom.PrimaryReserve = class.Loadout.PrimaryReserve
+	end
+	refreshCustom()
+	customPanel.Visible = true
+end
+
+local customizeButton = Instance.new("TextButton")
+customizeButton.Name = "CustomizeButton"
+customizeButton.Size = UDim2.fromOffset(308, 38)
+customizeButton.Position = UDim2.fromOffset(16, 376)
+customizeButton.BackgroundColor3 = Color3.fromRGB(90, 20, 70)
+customizeButton.BackgroundTransparency = 0.15
+customizeButton.BorderSizePixel = 0
+customizeButton.Font = Enum.Font.GothamBlack
+customizeButton.TextSize = 15
+customizeButton.TextColor3 = WHITE
+customizeButton.Text = T("hud.customize")
+customizeButton.AutoButtonColor = true
+customizeButton.Parent = gui
+corner(customizeButton, 8)
+customizeButton.MouseButton1Click:Connect(toggleCustomPanel)
+
+-- Feedback dal server ---------------------------------------------------------
+local bannerToken = 0
+BannerRemote.OnClientEvent:Connect(function(titleKey, subtitleKey, params)
+	local title = T(titleKey, params)
+	local subtitle = T(subtitleKey, params)
+	bannerToken = bannerToken + 1
+	local token = bannerToken
+	bannerTitle.Text = title or ""
+	bannerSub.Text = subtitle or ""
+	task.spawn(function()
+		task.wait(3.2)
+		if bannerToken == token then
+			bannerTitle.Text = ""
+			bannerSub.Text = ""
+		end
+	end)
+end)
+
+HitMarkerRemote.OnClientEvent:Connect(function(damage, isHeadshot, empty, killed)
+	if empty then
+		hitLabel.Text = T("hud.empty_mag")
+		hitLabel.TextColor3 = CYAN
+	elseif killed then
+		hitLabel.Text = T("hud.eliminated", { damage = damage })
+		hitLabel.TextColor3 = MAGENTA
+	elseif isHeadshot then
+		hitLabel.Text = T("hud.headshot", { damage = damage })
+		hitLabel.TextColor3 = MAGENTA
+	else
+		hitLabel.Text = tostring(damage)
+		hitLabel.TextColor3 = WHITE
+	end
+	task.spawn(function()
+		task.wait(0.7)
+		hitLabel.Text = ""
+	end)
+end)
+
+-- Cache suoni sparo: istanze create subito, precaricate e "riscaldate"
+-- con una riproduzione muta, cosi il primo sparo non aspetta il download
+-- dell'asset (ritardo di circa 1 secondo al primo utilizzo).
+local shotSoundTemplates = {}
+do
+	local soundService = game:GetService("SoundService")
+	local toPreload = {}
+	for weaponId, weapon in pairs(Config.Weapons) do
+		if weapon.Sound and weapon.Sound.Id ~= "" then
+			local template = Instance.new("Sound")
+			template.Name = "BOBShot_" .. weaponId
+			template.SoundId = weapon.Sound.Id
+			template.Volume = 0
+			template.Parent = soundService
+			shotSoundTemplates[weaponId] = template
+			table.insert(toPreload, template)
+		end
+	end
+	task.spawn(function()
+		game:GetService("ContentProvider"):PreloadAsync(toPreload)
+		for _, template in pairs(shotSoundTemplates) do
+			template:Play()
+		end
+		task.wait(0.15)
+		for _, template in pairs(shotSoundTemplates) do
+			template:Stop()
+		end
+	end)
+end
+
+-- Suono di sparo posizionale, coerente col tipo di arma (Config.Sound):
+-- volume, pitch e distanza di udibilita diversi per ogni arma.
+playShotSound = function(origin, weaponId, localShooter)
+	local weapon = weaponId and Config.Weapons[weaponId]
+	local soundConfig = weapon and weapon.Sound
+	if not soundConfig or soundConfig.Id == "" then
+		return
+	end
+	if localShooter then
+		-- Chi spara: clone del suono in cache (gia caricato) in
+		-- SoundService, immediato anche al primo colpo.
+		local template = shotSoundTemplates[weaponId]
+		local sound = template and template:Clone() or Instance.new("Sound")
+		sound.SoundId = soundConfig.Id
+		sound.Volume = soundConfig.Volume or 0.9
+		sound.PlaybackSpeed = soundConfig.Pitch or 1
+		sound.Parent = game:GetService("SoundService")
+		sound:Play()
+		Debris:AddItem(sound, 3)
+		return
+	end
+	local emitter = Instance.new("Part")
+	emitter.Name = "ShotSound"
+	emitter.Size = Vector3.new(0.2, 0.2, 0.2)
+	emitter.CFrame = CFrame.new(origin)
+	emitter.Transparency = 1
+	emitter.Anchored = true
+	emitter.CanCollide = false
+	emitter.CanQuery = false
+	emitter.CanTouch = false
+	emitter.Parent = Workspace
+	local template = shotSoundTemplates[weaponId]
+	local sound = template and template:Clone() or Instance.new("Sound")
+	sound.SoundId = soundConfig.Id
+	sound.Volume = soundConfig.Volume or 0.9
+	sound.PlaybackSpeed = soundConfig.Pitch or 1
+	sound.RollOffMode = Enum.RollOffMode.InverseTapered
+	sound.RollOffMinDistance = 12
+	sound.RollOffMaxDistance = soundConfig.RollOffMax or 300
+	sound.Parent = emitter
+	sound:Play()
+	Debris:AddItem(emitter, 3)
+end
+
+TracerRemote.OnClientEvent:Connect(function(origin, target, color, weaponId, shooterUserId)
+	if shooterUserId ~= player.UserId then
+		playShotSound(origin, weaponId)
+	end
+	if typeof(origin) ~= "Vector3" or typeof(target) ~= "Vector3" then
+		return
+	end
+	local distance = (target - origin).Magnitude
+	if distance < 1 then
+		return
+	end
+	local tracer = Instance.new("Part")
+	tracer.Name = "Tracer"
+	tracer.Size = Vector3.new(0.09, 0.09, distance)
+	tracer.CFrame = CFrame.lookAt((origin + target) / 2, target)
+	tracer.Color = color or CYAN
+	tracer.Material = Enum.Material.Neon
+	tracer.Anchored = true
+	tracer.CanCollide = false
+	tracer.CanQuery = false
+	tracer.CanTouch = false
+	tracer.Parent = Workspace
+	Debris:AddItem(tracer, 0.09)
+end)
+]]></string>
+          </Properties>
+        </Item>
+      </Item>
+    </Item>
+  </Item>
+</roblox>

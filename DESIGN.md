@@ -93,7 +93,7 @@ piano ma conserva più inerzia.
   (amplificato dal peso). A stamina esaurita il personaggio non si ferma:
   continua alla normale velocità di camminata (12 stud/s).
 
-## Mappa: Ashfall District (città distopica)
+## Mappa: Broken Isle (isola battle royale, sostituisce Ashfall District)
 
 Concept art e mappa tattica in `assets/maps/`
 (`ashfall-district-concept.webp`, `ashfall-district-tactical.png`,

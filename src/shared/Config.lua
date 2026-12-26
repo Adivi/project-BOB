@@ -129,6 +129,9 @@ Config.ArmorTiers = {
 Config.ArmorOrder = { "None", "Ultralight", "Light", "Medium", "Heavy" }
 
 -- Armi ----------------------------------------------------------------------
+-- Sound.Id: campioni da fuoco reali, tipo Audio verificato via API Roblox. I WAV
+-- originali in assets/audio/ (tools/generate_sounds.py) vanno caricati
+-- in Asset Manager e i loro ID sostituiti qui per suoni definitivi.
 -- La precisione dipende dall'arma (Spread in gradi), non dalla classe.
 Config.Weapons = {
 	AssaultRifle = {
@@ -139,6 +142,7 @@ Config.Weapons = {
 		FalloffStart = 140, FalloffEnd = 320, MinDamageFactor = 0.55,
 		SpreadHip = 2.6, SpreadAim = 0.7, AimFov = 52, Scope = false,
 		AmmoWeightKg = 0.02, Model = { Length = 3.4, Accent = Color3.fromRGB(255, 70, 85) },
+		Sound = { Id = "rbxassetid://92011177452282", Volume = 0.95, Pitch = 1.0, RollOffMax = 320 },
 	},
 	LightAssaultRifle = {
 		NameKey = "weapon.light_assault_rifle.name", Slot = "Primary", WeightKg = 3.5,
@@ -148,6 +152,7 @@ Config.Weapons = {
 		FalloffStart = 130, FalloffEnd = 300, MinDamageFactor = 0.55,
 		SpreadHip = 2.4, SpreadAim = 0.65, AimFov = 52, Scope = false,
 		AmmoWeightKg = 0.02, Model = { Length = 3.1, Accent = Color3.fromRGB(255, 205, 80) },
+		Sound = { Id = "rbxassetid://92011177452282", Volume = 0.85, Pitch = 1.1, RollOffMax = 300 },
 	},
 	SMG = {
 		NameKey = "weapon.smg.name", Slot = "Primary", WeightKg = 3,
@@ -157,6 +162,7 @@ Config.Weapons = {
 		FalloffStart = 70, FalloffEnd = 180, MinDamageFactor = 0.45,
 		SpreadHip = 3.4, SpreadAim = 1.4, AimFov = 55, Scope = false,
 		AmmoWeightKg = 0.015, Model = { Length = 2.5, Accent = Color3.fromRGB(70, 230, 170) },
+		Sound = { Id = "rbxassetid://140374131796632", Volume = 0.6, Pitch = 1.2, RollOffMax = 220 },
 	},
 	LMG = {
 		NameKey = "weapon.lmg.name", Slot = "Primary", WeightKg = 9,
@@ -166,6 +172,7 @@ Config.Weapons = {
 		FalloffStart = 150, FalloffEnd = 340, MinDamageFactor = 0.6,
 		SpreadHip = 3.8, SpreadAim = 1.6, AimFov = 54, Scope = false,
 		AmmoWeightKg = 0.02, Model = { Length = 4.0, Accent = Color3.fromRGB(80, 160, 255) },
+		Sound = { Id = "rbxassetid://104958241297006", Volume = 1.0, Pitch = 0.8, RollOffMax = 340 },
 	},
 	HecateII = {
 		NameKey = "weapon.hecate.name", Slot = "Primary", WeightKg = 7,
@@ -175,6 +182,7 @@ Config.Weapons = {
 		FalloffStart = 350, FalloffEnd = 800, MinDamageFactor = 0.65,
 		SpreadHip = 4.5, SpreadAim = 0.05, AimFov = 32, Scope = true,
 		AmmoWeightKg = 0.05, Model = { Length = 6.2, Accent = Color3.fromRGB(170, 110, 255) },
+		Sound = { Id = "rbxassetid://6756664398", Volume = 1.3, Pitch = 0.85, RollOffMax = 650 },
 	},
 	Pistol = {
 		NameKey = "weapon.pistol.name", Slot = "Secondary", WeightKg = 2,
@@ -184,6 +192,7 @@ Config.Weapons = {
 		FalloffStart = 80, FalloffEnd = 200, MinDamageFactor = 0.5,
 		SpreadHip = 2.2, SpreadAim = 0.8, AimFov = 58, Scope = false,
 		AmmoWeightKg = 0.01, Model = { Length = 1.3, Accent = Color3.fromRGB(0, 229, 255) },
+		Sound = { Id = "rbxassetid://92011177452282", Volume = 0.9, Pitch = 1.2, RollOffMax = 240 },
 	},
 	CompactPistol = {
 		NameKey = "weapon.compact_pistol.name", Slot = "Secondary", WeightKg = 1.5,
@@ -193,6 +202,7 @@ Config.Weapons = {
 		FalloffStart = 65, FalloffEnd = 170, MinDamageFactor = 0.5,
 		SpreadHip = 2.5, SpreadAim = 1.0, AimFov = 58, Scope = false,
 		AmmoWeightKg = 0.01, Model = { Length = 1.1, Accent = Color3.fromRGB(170, 110, 255) },
+		Sound = { Id = "rbxassetid://140374131796632", Volume = 0.8, Pitch = 1.3, RollOffMax = 210 },
 	},
 	LightPistol = {
 		NameKey = "weapon.light_pistol.name", Slot = "Secondary", WeightKg = 1.5,
@@ -202,6 +212,7 @@ Config.Weapons = {
 		FalloffStart = 65, FalloffEnd = 170, MinDamageFactor = 0.5,
 		SpreadHip = 2.3, SpreadAim = 0.9, AimFov = 58, Scope = false,
 		AmmoWeightKg = 0.01, Model = { Length = 1.15, Accent = Color3.fromRGB(70, 230, 170) },
+		Sound = { Id = "rbxassetid://140374131796632", Volume = 0.75, Pitch = 1.4, RollOffMax = 200 },
 	},
 }
 Config.PrimaryOrder = { "AssaultRifle", "SMG", "LMG", "HecateII", "LightAssaultRifle" }

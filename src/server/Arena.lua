@@ -1,35 +1,58 @@
--- ASHFALL DISTRICT: citta distopica costruita da codice (240 x 180 stud).
--- Layout dalla mappa tattica in assets/maps/: Crater Plaza centrale, Neon
--- Market a nord-est, Subway a sud-ovest, Canal con ponti a sud-est,
--- Elevated Rail diagonale interrotta, Sniper Tower ovest / Rooftop est,
--- spawn simmetrici e tre rotte (nord, centro, sud).
--- Lobby + poligono di tiro restano separati (x = 340).
+-- ISOLA BOB: grande isola battle royale costruita da codice (~1400 stud).
+-- Ambienti naturali enormi, niente neon: DESERT a nord, GRASSLAND a
+-- ovest, FIELDS a est, FOREST a sud-est, MOUNTAINS innevate a sud,
+-- fiume con IRON BRIDGE rosso e RUINED CITY al centro con torre alta.
+-- Lobby + poligono di tiro separati, lontano dall'isola (z = 1500).
 
 local Lighting = game:GetService("Lighting")
 local Workspace = game:GetService("Workspace")
 
 local Arena = {}
 
-local DARK = Color3.fromRGB(24, 28, 42)
-local ROAD = Color3.fromRGB(30, 36, 54)
-local PLAZA = Color3.fromRGB(42, 50, 72)
-local BUILDING = Color3.fromRGB(38, 46, 68)
-local BUILDING2 = Color3.fromRGB(52, 62, 88)
-local COVER = Color3.fromRGB(58, 70, 100)
-local CYAN = Color3.fromRGB(0, 229, 255)
-local MAGENTA = Color3.fromRGB(255, 45, 120)
-local AMBER = Color3.fromRGB(255, 205, 80)
-local WHITE = Color3.fromRGB(235, 242, 255)
-local WATER = Color3.fromRGB(12, 70, 100)
+-- Palette naturale -----------------------------------------------------------
+local OCEAN = Color3.fromRGB(28, 92, 128)
+local SAND = Color3.fromRGB(214, 188, 138)
+local SAND_DARK = Color3.fromRGB(192, 164, 112)
+local GRASS = Color3.fromRGB(112, 150, 74)
+local GRASS_DARK = Color3.fromRGB(88, 128, 58)
+local FIELD = Color3.fromRGB(168, 158, 74)
+local CROP = Color3.fromRGB(196, 176, 72)
+local FOREST_FLOOR = Color3.fromRGB(66, 102, 52)
+local PINE = Color3.fromRGB(42, 92, 48)
+local PINE_DARK = Color3.fromRGB(32, 74, 40)
+local TRUNK = Color3.fromRGB(96, 68, 44)
+local ROCK = Color3.fromRGB(122, 116, 108)
+local ROCK_DARK = Color3.fromRGB(94, 90, 86)
+local SNOW = Color3.fromRGB(240, 244, 248)
+local CONCRETE = Color3.fromRGB(138, 136, 130)
+local ASPHALT = Color3.fromRGB(62, 62, 66)
+local BUILDING = Color3.fromRGB(150, 142, 132)
+local BUILDING2 = Color3.fromRGB(126, 120, 112)
+local WINDOW = Color3.fromRGB(38, 44, 52)
+local RUST = Color3.fromRGB(150, 64, 48)
+local BRIDGE_RED = Color3.fromRGB(168, 44, 36)
+local RIVER = Color3.fromRGB(42, 112, 152)
+local CACTUS = Color3.fromRGB(64, 128, 70)
+local WOOD = Color3.fromRGB(140, 104, 70)
+local ROOF = Color3.fromRGB(128, 70, 52)
+local WHITE = Color3.fromRGB(245, 245, 240)
+local SIGN_BG = Color3.fromRGB(52, 48, 42)
 
-local function part(parent, name, size, cframe, color, material, transparency)
+local rng = Random.new(20261226)
+
+local function rand(min, max)
+	return min + rng:NextNumber() * (max - min)
+end
+
+-- Helper di costruzione ------------------------------------------------------
+local function part(parent, name, size, cframe, color, material, shape)
 	local p = Instance.new("Part")
 	p.Name = name
 	p.Size = size
 	p.CFrame = cframe
 	p.Color = color
 	p.Material = material or Enum.Material.SmoothPlastic
-	p.Transparency = transparency or 0
+	p.Shape = shape or Enum.PartType.Block
 	p.Anchored = true
 	p.CanCollide = true
 	p.TopSurface = Enum.SurfaceType.Smooth
@@ -38,136 +61,231 @@ local function part(parent, name, size, cframe, color, material, transparency)
 	return p
 end
 
-local function box(parent, name, x, y, z, sx, sy, sz, color, material)
+local function box(parent, name, x, y, z, sx, sy, sz, color, material, yaw)
 	return part(parent, name, Vector3.new(sx, sy, sz),
-		CFrame.new(x, y, z), color, material)
+		CFrame.new(x, y, z) * CFrame.Angles(0, math.rad(yaw or 0), 0),
+		color, material)
 end
 
-local function neon(parent, name, size, cframe, color)
-	local p = part(parent, name, size, cframe, color, Enum.Material.Neon, 0)
-	p.CanCollide = false
-	return p
+-- Disco piatto (cilindro ruotato): suolo di zona.
+local function disc(parent, name, x, topY, z, diameter, thickness, color, material)
+	return part(parent, name, Vector3.new(thickness, diameter, diameter),
+		CFrame.new(x, topY - thickness / 2, z)
+			* CFrame.Angles(0, 0, math.rad(90)),
+		color, material, Enum.PartType.Cylinder)
 end
 
-local function wedge(parent, name, size, cframe, color)
+-- Cilindro verticale (tronchi, cactus, torre): asse Roblox = X, ruota 90.
+local function vcyl(parent, name, x, y, z, diameter, height, color, material)
+	return part(parent, name, Vector3.new(height, diameter, diameter),
+		CFrame.new(x, y, z) * CFrame.Angles(0, 0, math.rad(90)),
+		color, material, Enum.PartType.Cylinder)
+end
+
+-- Collina/duna/montagna: sfera schiacciata interrata.
+local function hill(parent, name, x, z, radius, height, color, material)
+	return part(parent, name,
+		Vector3.new(radius * 2, height * 2, radius * 2),
+		CFrame.new(x, 0, z), color, material, Enum.PartType.Ball)
+end
+
+local function wedge(parent, name, size, cframe, color, material)
 	local p = Instance.new("WedgePart")
 	p.Name = name
 	p.Size = size
 	p.CFrame = cframe
 	p.Color = color
-	p.Material = Enum.Material.Metal
+	p.Material = material or Enum.Material.SmoothPlastic
 	p.Anchored = true
 	p.CanCollide = true
+	p.TopSurface = Enum.SurfaceType.Smooth
+	p.BottomSurface = Enum.SurfaceType.Smooth
 	p.Parent = parent
 	return p
 end
 
--- Rampa che sale verso -Z locale, ruotabile con yaw (gradi).
-local function ramp(parent, x, y, z, width, height, length, yaw, color)
-	return wedge(parent, "Ramp", Vector3.new(width, height, length),
-		CFrame.new(x, y, z) * CFrame.Angles(0, math.rad(yaw or 0), 0),
-		color or COVER)
-end
-
-local function sign(parent, text, x, y, z, width, yaw, color)
-	local board = part(parent, "Sign", Vector3.new(width, 4.5, 0.6),
-		CFrame.new(x, y, z) * CFrame.Angles(0, math.rad(yaw or 0), 0),
-		DARK, Enum.Material.Metal)
-	board.CanCollide = false
-	local gui = Instance.new("SurfaceGui")
-	gui.Face = Enum.NormalId.Front
-	gui.Parent = board
-	local label = Instance.new("TextLabel")
-	label.Size = UDim2.fromScale(1, 1)
-	label.BackgroundTransparency = 1
-	label.Text = text
-	label.Font = Enum.Font.GothamBlack
-	label.TextScaled = true
-	label.TextColor3 = color or CYAN
-	label.Parent = gui
+local function sign(parent, text, x, y, z, width, yaw)
+	local board = box(parent, "Sign_" .. text, x, y, z, width, width * 0.22, 1,
+		SIGN_BG, Enum.Material.Wood, yaw or 0)
+	for _, face in ipairs({ Enum.NormalId.Front, Enum.NormalId.Back }) do
+		local gui = Instance.new("SurfaceGui")
+		gui.Face = face
+		gui.Parent = board
+		local label = Instance.new("TextLabel")
+		label.Size = UDim2.fromScale(1, 1)
+		label.BackgroundTransparency = 1
+		label.Font = Enum.Font.GothamBlack
+		label.TextScaled = true
+		label.TextColor3 = WHITE
+		label.Text = text
+		label.Parent = gui
+	end
+	box(parent, "SignPost", x, y / 2, z, 1.2, y, 1.2, TRUNK, Enum.Material.Wood)
 	return board
 end
 
-local function streetLight(parent, x, z, color)
-	box(parent, "LampPost", x, 6, z, 0.5, 12, 0.5, DARK, Enum.Material.Metal)
-	local lamp = neon(parent, "Lamp", Vector3.new(1.6, 0.5, 1.6),
-		CFrame.new(x, 12.2, z), color)
-	local light = Instance.new("PointLight")
-	light.Color = color
-	light.Brightness = 1.4
-	light.Range = 42
-	light.Parent = lamp
+local function rock(parent, x, z, scale)
+	local r = part(parent, "Rock",
+		Vector3.new(scale * rand(1.4, 2.2), scale * rand(0.9, 1.6),
+			scale * rand(1.4, 2.2)),
+		CFrame.new(x, scale * 0.3, z)
+			* CFrame.Angles(rand(-0.3, 0.3), rand(0, 6.28), rand(-0.3, 0.3)),
+		rng:NextNumber() < 0.5 and ROCK or ROCK_DARK, Enum.Material.Rock,
+		Enum.PartType.Ball)
+	return r
 end
 
-local function crate(parent, x, z, sx, sy, sz, accent, yaw)
-	local cf = CFrame.new(x, sy / 2, z) * CFrame.Angles(0, math.rad(yaw or 0), 0)
-	part(parent, "Cover", Vector3.new(sx, sy, sz), cf, COVER, Enum.Material.Metal)
-	neon(parent, "CoverAccent", Vector3.new(sx + 0.12, 0.2, sz + 0.12),
-		cf * CFrame.new(0, sy / 2 + 0.06, 0), accent)
-end
-
--- Edificio distrutto: blocco con tetto, finestre neon e bordo luminoso.
-local function building(parent, x, z, w, d, h, accent, seed)
-	local body = (seed % 2 == 0) and BUILDING or BUILDING2
-	box(parent, "Building", x, h / 2, z, w, h, d, body, Enum.Material.Concrete)
-	box(parent, "Roof", x, h + 0.4, z, w + 1.2, 0.8, d + 1.2, DARK, Enum.Material.Metal)
-	neon(parent, "RoofEdge", Vector3.new(w + 1.3, 0.25, 0.35),
-		CFrame.new(x, h + 0.9, z - d / 2 - 0.5), accent)
-	for i = 1, 7 do
-		local wx = x - w / 2 + 4 + ((i * 37 + seed * 53) % math.max(8, w - 8))
-		local wy = 5 + ((i * 29 + seed * 17) % math.max(6, h - 9))
-		local color = ((i + seed) % 3 == 0) and MAGENTA or CYAN
-		neon(parent, "Window", Vector3.new(2.6, 1.6, 0.2),
-			CFrame.new(wx, wy, z - d / 2 - 0.12), color)
-		neon(parent, "Window", Vector3.new(2.6, 1.6, 0.2),
-			CFrame.new(wx, wy, z + d / 2 + 0.12), color)
+local houseSpots = {}
+local function nearHouse(x, z)
+	for _, spot in ipairs(houseSpots) do
+		local dx, dz = x - spot[1], z - spot[2]
+		if dx * dx + dz * dz < 34 * 34 then
+			return true
+		end
 	end
-	crate(parent, x - w / 2 - 3, z + d / 4, 5, 3, 5, accent, seed * 20)
+	return false
 end
 
--- Relitto d'auto come copertura bassa.
-local function wreck(parent, x, z, yaw, accent)
-	local cf = CFrame.new(x, 0, z) * CFrame.Angles(0, math.rad(yaw), 0)
-	part(parent, "Wreck", Vector3.new(11, 2.2, 5), cf * CFrame.new(0, 1.6, 0),
-		Color3.fromRGB(70, 58, 66), Enum.Material.Metal)
-	part(parent, "WreckCabin", Vector3.new(5.5, 2, 4.4), cf * CFrame.new(-0.5, 3.6, 0),
-		DARK, Enum.Material.Metal)
-	neon(parent, "WreckLight", Vector3.new(0.4, 0.7, 3.6),
-		cf * CFrame.new(5.6, 1.8, 0), accent)
-	for _, offset in ipairs({ { -3.8, -2.6 }, { 3.8, -2.6 }, { -3.8, 2.6 }, { 3.8, 2.6 } }) do
-		local wheel = part(parent, "Wheel", Vector3.new(0.8, 2.2, 2.2),
-			cf * CFrame.new(offset[1], 1.1, offset[2])
-				* CFrame.Angles(0, 0, math.rad(90)),
-			Color3.fromRGB(14, 15, 20), Enum.Material.SmoothPlastic)
-		wheel.Shape = Enum.PartType.Cylinder
+local function pineTree(parent, x, z, scale)
+	if nearHouse(x, z) then return end
+	scale = scale or 1
+	vcyl(parent, "Trunk", x, 6 * scale, z, 2 * scale, 12 * scale,
+		TRUNK, Enum.Material.Wood)
+	for i = 0, 3 do
+		local diameter = (17 - i * 3.6) * scale
+		disc(parent, "PineTier", x, (15 + i * 4.6) * scale, z,
+			diameter, 5.2 * scale,
+			i % 2 == 0 and PINE or PINE_DARK, Enum.Material.Grass)
+	end
+	vcyl(parent, "PineTip", x, 31 * scale, z, 1.6 * scale, 5 * scale,
+		PINE_DARK, Enum.Material.Grass)
+end
+
+local function leafTree(parent, x, z, scale)
+	if nearHouse(x, z) then return end
+	scale = scale or 1
+	vcyl(parent, "Trunk", x, 6.5 * scale, z, 2.4 * scale, 13 * scale,
+		TRUNK, Enum.Material.Wood)
+	for i = 1, 3 do
+		local angle = i * 2.1
+		local branch = box(parent, "Branch",
+			x + math.cos(angle) * 3 * scale, 12.5 * scale,
+			z + math.sin(angle) * 3 * scale,
+			7 * scale, 1.1 * scale, 1.1 * scale,
+			TRUNK, Enum.Material.Wood, -math.deg(angle))
+		branch.CFrame = branch.CFrame * CFrame.Angles(0, 0, math.rad(28))
+	end
+	for i = 1, 4 do
+		local r = rand(4.5, 6.5) * scale
+		part(parent, "Canopy", Vector3.new(r * 2, r * 1.5, r * 2),
+			CFrame.new(x + rand(-4, 4) * scale, (16 + i * 1.6) * scale,
+				z + rand(-4, 4) * scale),
+			rng:NextNumber() < 0.5 and GRASS_DARK or PINE,
+			Enum.Material.Grass, Enum.PartType.Ball)
+	end
+end
+
+local function cactus(parent, x, z)
+	local h = rand(9, 15)
+	vcyl(parent, "Cactus", x, h / 2, z, 2.4, h,
+		CACTUS, Enum.Material.SmoothPlastic)
+	for _, side in ipairs({ -1, 1 }) do
+		vcyl(parent, "CactusArm", x + side * 2.6, h * 0.62, z,
+			1.6, h * 0.4, CACTUS, Enum.Material.SmoothPlastic)
+		box(parent, "CactusElbow", x + side * 1.4, h * 0.45, z,
+			2.8, 1.6, 1.6, CACTUS)
+	end
+end
+
+local function ruinedBuilding(parent, x, z, w, d, h, yaw)
+	local color = rng:NextNumber() < 0.5 and BUILDING or BUILDING2
+	local body = box(parent, "RuinedBuilding", x, h / 2, z, w, h, d,
+		color, Enum.Material.Concrete, yaw)
+	-- Tetto crollato inclinato
+	box(parent, "BrokenRoof", x, h + 1, z, w * 0.9, 1.5, d * 0.7,
+		ROCK_DARK, Enum.Material.Concrete, yaw + rand(-6, 6))
+	-- Finestre scure su due facciate
+	local rows = math.max(2, math.floor(h / 12))
+	local cols = math.max(2, math.floor(w / 10))
+	for r = 1, rows do
+		for c = 1, cols do
+			if rng:NextNumber() < 0.75 then
+				local lx = -w / 2 + (c - 0.5) * (w / cols)
+				local ly = 6 + (r - 1) * 12
+				local cf = CFrame.new(x, 0, z)
+					* CFrame.Angles(0, math.rad(yaw), 0)
+					* CFrame.new(lx, ly, -d / 2 - 0.15)
+				local win = part(parent, "Window",
+					Vector3.new(4, 6, 0.3), cf, WINDOW,
+					Enum.Material.Glass)
+				win.CanCollide = false
+			end
+		end
+	end
+	-- Macerie alla base
+	for _ = 1, 4 do
+		rock(parent, x + rand(-w / 2 - 6, w / 2 + 6),
+			z + rand(-d / 2 - 6, d / 2 + 6), rand(1.5, 3.5))
+	end
+	return body
+end
+
+local function house(parent, x, z, yaw)
+	table.insert(houseSpots, { x, z })
+	box(parent, "House", x, 7, z, 26, 14, 20, Color3.fromRGB(196, 178, 150),
+		Enum.Material.Wood, yaw)
+	local roofCf = CFrame.new(x, 19, z) * CFrame.Angles(0, math.rad(yaw), 0)
+	wedge(parent, "RoofA", Vector3.new(28, 10, 11),
+		roofCf * CFrame.new(0, 0, -5.5), ROOF, Enum.Material.Wood)
+	wedge(parent, "RoofB", Vector3.new(28, 10, 11),
+		roofCf * CFrame.new(0, 0, 5.5) * CFrame.Angles(0, math.rad(180), 0),
+		ROOF, Enum.Material.Wood)
+	box(parent, "RoofRidge", x, 24.2, z, 28.5, 0.8, 1.6,
+		ROCK_DARK, Enum.Material.Wood, yaw)
+	local doorCf = CFrame.new(x, 0, z) * CFrame.Angles(0, math.rad(yaw), 0)
+		* CFrame.new(0, 5, -10.2)
+	part(parent, "Door", Vector3.new(5, 10, 0.4), doorCf, TRUNK,
+		Enum.Material.Wood)
+end
+
+local function wreckedCar(parent, x, z, yaw)
+	local colors = { RUST, Color3.fromRGB(90, 110, 130),
+		Color3.fromRGB(120, 120, 116), Color3.fromRGB(96, 84, 70) }
+	local color = colors[rng:NextInteger(1, #colors)]
+	box(parent, "CarBody", x, 2.2, z, 6, 2.6, 13, color, Enum.Material.Metal, yaw)
+	box(parent, "CarCabin", x, 4.6, z, 5.4, 2.4, 6.5, WINDOW,
+		Enum.Material.Glass, yaw)
+	for _, dx in ipairs({ -2.8, 2.8 }) do
+		for _, dz in ipairs({ -4.2, 4.2 }) do
+			local cf = CFrame.new(x, 0, z) * CFrame.Angles(0, math.rad(yaw), 0)
+				* CFrame.new(dx, 1.4, dz) * CFrame.Angles(0, 0, math.rad(90))
+			part(parent, "Wheel", Vector3.new(1.2, 2.8, 2.8), cf,
+				Color3.fromRGB(30, 30, 32), Enum.Material.Rubber,
+				Enum.PartType.Cylinder)
+		end
 	end
 end
 
 local function setupLighting()
-	Lighting.ClockTime = 19.7 -- notte urbana
-	Lighting.Brightness = 1.7
-	Lighting.Ambient = Color3.fromRGB(58, 66, 104)
-	Lighting.OutdoorAmbient = Color3.fromRGB(72, 82, 130)
-	Lighting.FogColor = Color3.fromRGB(14, 18, 36)
-	Lighting.FogStart = 160
-	Lighting.FogEnd = 620
-
-	if not Lighting:FindFirstChild("BOBAtmosphere") then
-		local atmosphere = Instance.new("Atmosphere")
-		atmosphere.Name = "BOBAtmosphere"
-		atmosphere.Density = 0.34
-		atmosphere.Color = Color3.fromRGB(110, 140, 215)
-		atmosphere.Decay = Color3.fromRGB(26, 30, 64)
-		atmosphere.Parent = Lighting
+	Lighting.ClockTime = 16.8
+	Lighting.Brightness = 2.2
+	Lighting.FogColor = Color3.fromRGB(196, 214, 226)
+	Lighting.FogStart = 500
+	Lighting.FogEnd = 2200
+	Lighting.Ambient = Color3.fromRGB(120, 126, 130)
+	Lighting.OutdoorAmbient = Color3.fromRGB(150, 156, 158)
+	for _, child in ipairs(Lighting:GetChildren()) do
+		if child:IsA("BloomEffect") or child:IsA("Atmosphere") then
+			child:Destroy()
+		end
 	end
-	if not Lighting:FindFirstChild("BOBBloom") then
-		local bloom = Instance.new("BloomEffect")
-		bloom.Name = "BOBBloom"
-		bloom.Intensity = 0.6
-		bloom.Size = 30
-		bloom.Threshold = 0.8
-		bloom.Parent = Lighting
-	end
+	local atmosphere = Instance.new("Atmosphere")
+	atmosphere.Name = "BOBAtmosphere"
+	atmosphere.Density = 0.25
+	atmosphere.Offset = 0.4
+	atmosphere.Color = Color3.fromRGB(210, 224, 234)
+	atmosphere.Decay = Color3.fromRGB(120, 140, 160)
+	atmosphere.Parent = Lighting
 end
 
 function Arena.Build()
@@ -191,260 +309,323 @@ function Arena.Build()
 	world.Name = "BOBWorld"
 	world.Parent = Workspace
 
-	-- Suolo urbano 240 x 180 (x: -120..120, z: -90..90) -------------------
-	box(world, "CityFloor", 0, -1, 0, 240, 2, 180, ROAD, Enum.Material.Concrete)
-	box(world, "AvenueEW", 0, 0.06, 0, 240, 0.12, 26, Color3.fromRGB(38, 46, 70),
-		Enum.Material.Concrete)
-	box(world, "AvenueNS", 0, 0.06, 0, 26, 0.12, 180, Color3.fromRGB(38, 46, 70),
-		Enum.Material.Concrete)
-	for x = -110, 110, 16 do
-		neon(world, "RoadLine", Vector3.new(7, 0.1, 0.5), CFrame.new(x, 0.16, 0), WHITE)
-	end
-	for z = -80, 80, 16 do
-		neon(world, "RoadLine", Vector3.new(0.5, 0.1, 7), CFrame.new(0, 0.16, z), WHITE)
-	end
+	-- Oceano e base dell'isola (~1400 stud di diametro) --------------------
+	local ocean = box(world, "Ocean", 0, -5, 0, 4200, 2, 4200,
+		OCEAN, Enum.Material.Glass)
+	ocean.Transparency = 0.15
+	ocean.CanCollide = false
+	disc(world, "IslandBase", 0, 0, 0, 1400, 10, SAND, Enum.Material.Sand)
+	disc(world, "IslandShelf", 0, -1.5, 0, 1520, 6, SAND_DARK,
+		Enum.Material.Sand)
 
-	-- Crater Plaza centrale --------------------------------------------------
-	local plaza = part(world, "CraterPlaza", Vector3.new(1.2, 78, 78),
-		CFrame.new(0, 0.6, 0) * CFrame.Angles(0, 0, math.rad(90)),
-		PLAZA, Enum.Material.Concrete)
-	plaza.Shape = Enum.PartType.Cylinder
-	local crater = part(world, "Crater", Vector3.new(1.5, 44, 44),
-		CFrame.new(0, 0.75, 0) * CFrame.Angles(0, 0, math.rad(90)),
-		Color3.fromRGB(24, 28, 44), Enum.Material.Slate)
-	crater.Shape = Enum.PartType.Cylinder
-	local ring = part(world, "PlazaRing", Vector3.new(0.35, 79, 79),
-		CFrame.new(0, 1.25, 0) * CFrame.Angles(0, 0, math.rad(90)),
-		MAGENTA, Enum.Material.Neon)
-	ring.Shape = Enum.PartType.Cylinder
-	ring.CanCollide = false
-	for i, data in ipairs({
-		{ x = 0, z = 0, h = 30, tilt = 7, yaw = 0 },
-		{ x = -6, z = 4, h = 20, tilt = -12, yaw = 50 },
-		{ x = 6, z = 5, h = 15, tilt = 14, yaw = -40 },
-		{ x = 2, z = -7, h = 11, tilt = -9, yaw = 110 },
-	}) do
-		part(world, "MonumentShard", Vector3.new(5.5, data.h, 3),
-			CFrame.new(data.x, data.h / 2 + 1, data.z)
-				* CFrame.Angles(math.rad(data.tilt), math.rad(data.yaw), 0),
-			Color3.fromRGB(66, 78, 108), Enum.Material.Slate)
-		neon(world, "ShardGlow", Vector3.new(0.7, data.h * 0.8, 0.7),
-			CFrame.new(data.x, data.h / 2 + 1, data.z)
-				* CFrame.Angles(math.rad(data.tilt), math.rad(data.yaw), 0),
-			i % 2 == 0 and MAGENTA or CYAN)
-	end
-	for _, data in ipairs({
-		{ -30, -24 }, { 30, -24 }, { -30, 24 }, { 30, 24 },
-		{ 0, -36 }, { 0, 36 }, { -38, 0 }, { 38, 0 },
-	}) do
-		crate(world, data[1], data[2], 9, 3.4, 4, MAGENTA,
-			math.deg(math.atan2(data[2], data[1])))
-	end
-	sign(world, "CRATER PLAZA", 0, 13, -42, 30, 0, MAGENTA)
+	-- Suoli di zona (dischi sovrapposti a quote sfalsate di 0.18: niente
+	-- superfici complanari, altrimenti ai confini si vede flicker) ---------
+	disc(world, "DesertGround", 0, 0.60, -430, 820, 2, SAND, Enum.Material.Sand)
+	disc(world, "GrasslandGround", -430, 0.78, 60, 760, 2, GRASS,
+		Enum.Material.Grass)
+	disc(world, "FieldsGround", 440, 0.96, -40, 720, 2, FIELD,
+		Enum.Material.Grass)
+	disc(world, "ForestGround", 330, 1.14, 400, 680, 2, FOREST_FLOOR,
+		Enum.Material.Grass)
+	disc(world, "MountainsGround", -160, 1.32, 480, 760, 2,
+		Color3.fromRGB(116, 108, 96), Enum.Material.Rock)
 
-	-- Isolati / edifici (rotte libere: nord z=-52, centro z=0, sud z=52) -----
-	building(world, -82, -66, 52, 36, 34, CYAN, 1)
-	building(world, -34, -70, 36, 30, 26, MAGENTA, 2)
-	building(world, 34, -70, 36, 30, 30, CYAN, 3)
-	building(world, -82, 68, 46, 34, 24, MAGENTA, 4)
-	building(world, -34, 70, 34, 28, 20, CYAN, 5)
-	building(world, -58, -30, 30, 24, 22, CYAN, 6)
-	building(world, 58, -30, 30, 24, 22, MAGENTA, 7)
-	building(world, -58, 32, 30, 24, 18, MAGENTA, 8)
-	sign(world, "RUINED TOWERS", -82, 16, -47, 30, 0, CYAN)
-	sign(world, "HOTEL RUINS", 34, 15, -54, 26, 0, CYAN)
-	sign(world, "DEPOT", -34, 11, 55, 18, 180, AMBER)
-
-	-- Neon Market (nord-est) ---------------------------------------------------
-	for i, data in ipairs({
-		{ 66, -66 }, { 84, -66 }, { 102, -66 },
-		{ 66, -48 }, { 84, -48 }, { 102, -48 },
-	}) do
-		local accent = i % 2 == 0 and CYAN or MAGENTA
-		box(world, "Stall", data[1], 2.2, data[2], 13, 4.4, 8, COVER, Enum.Material.Wood)
-		wedge(world, "StallCanopy", Vector3.new(15, 3, 10),
-			CFrame.new(data[1], 6.2, data[2]) * CFrame.Angles(0, math.rad(90), 0),
-			i % 2 == 0 and Color3.fromRGB(90, 40, 80) or Color3.fromRGB(24, 80, 96))
-		neon(world, "StallLight", Vector3.new(13.4, 0.35, 0.35),
-			CFrame.new(data[1], 4.9, data[2] + 4.4), accent)
-		crate(world, data[1] - 9, data[2] + 7, 4.5, 3, 4.5, accent, i * 15)
-	end
-	sign(world, "NEON MARKET", 84, 13, -76, 30, 0, MAGENTA)
-	streetLight(world, 60, -38, MAGENTA)
-	streetLight(world, 108, -38, CYAN)
-
-	-- Subway (sud-ovest) --------------------------------------------------------
-	box(world, "SubwayPit", -84, 0.4, 40, 30, 0.8, 20, Color3.fromRGB(12, 34, 50),
-		Enum.Material.Concrete)
-	for i = 0, 4 do
-		box(world, "SubwayStep", -84, 0.5 + i * 0.55, 48 - i * 3.4,
-			22, 1, 3.4, COVER, Enum.Material.Concrete)
-	end
-	box(world, "SubwayArchL", -97, 6, 32, 2.4, 12, 2.4, DARK, Enum.Material.Metal)
-	box(world, "SubwayArchR", -71, 6, 32, 2.4, 12, 2.4, DARK, Enum.Material.Metal)
-	box(world, "SubwayArchTop", -84, 12.6, 32, 30, 2.2, 3, DARK, Enum.Material.Metal)
-	sign(world, "SUBWAY", -84, 16.5, 32, 22, 0, CYAN)
-	neon(world, "SubwayGlow", Vector3.new(24, 0.3, 0.3), CFrame.new(-84, 11.2, 32), CYAN)
-	crate(world, -62, 52, 7, 4, 5, CYAN, 20)
-	crate(world, -104, 24, 6, 3.4, 6, MAGENTA, -15)
-
-	-- Canal (sud-est) ------------------------------------------------------------
-	local canalWater = box(world, "CanalWater", 76, -1.6, 68, 88, 1.2, 40,
-		WATER, Enum.Material.Glass)
-	canalWater.Transparency = 0.25
-	box(world, "CanalWallN", 76, 1, 47.5, 88, 4, 3, BUILDING, Enum.Material.Concrete)
-	box(world, "CanalWallS", 76, 1, 88.5, 88, 4, 3, BUILDING, Enum.Material.Concrete)
-	neon(world, "CanalEdge", Vector3.new(88, 0.3, 0.4), CFrame.new(76, 3.1, 47.5), CYAN)
-	for _, bx in ipairs({ 52, 100 }) do
-		box(world, "Bridge", bx, 2.6, 68, 13, 1.4, 46, COVER, Enum.Material.Metal)
-		box(world, "BridgeRail", bx - 6.2, 4.4, 68, 0.6, 2.2, 46, DARK, Enum.Material.Metal)
-		box(world, "BridgeRail", bx + 6.2, 4.4, 68, 0.6, 2.2, 46, DARK, Enum.Material.Metal)
-		neon(world, "BridgeLight", Vector3.new(0.4, 0.3, 46),
-			CFrame.new(bx - 6.2, 5.7, 68), CYAN)
-		ramp(world, bx, 1.6, 42, 13, 3.2, 10, 0)
-		ramp(world, bx, 1.6, 94, 13, 3.2, 10, 180)
-	end
-	sign(world, "CANAL", 76, 9, 46, 18, 0, CYAN)
-	wreck(world, 70, 68, 24, CYAN)
-
-	-- Elevated Rail diagonale, interrotta sopra la plaza ----------------------
-	local function railSegment(x1, z1, x2, z2)
-		local length = math.sqrt((x2 - x1) ^ 2 + (z2 - z1) ^ 2)
-		local yaw = math.deg(math.atan2(x2 - x1, z2 - z1))
-		local cf = CFrame.new((x1 + x2) / 2, 17, (z1 + z2) / 2)
-			* CFrame.Angles(0, math.rad(yaw), 0)
-		part(world, "RailDeck", Vector3.new(9, 1.6, length), cf,
-			Color3.fromRGB(44, 52, 76), Enum.Material.Metal)
-		for _, side in ipairs({ -2.6, 2.6 }) do
-			neon(world, "RailLine", Vector3.new(0.45, 0.3, length),
-				cf * CFrame.new(side, 1, 0), CYAN)
-			part(world, "RailGuard", Vector3.new(0.5, 2.4, length),
-				cf * CFrame.new(side * 1.65, 1.6, 0), DARK, Enum.Material.Metal)
+	-- DESERT (nord) ----------------------------------------------------------
+	for _ = 1, 26 do
+		local x, z = rand(-480, 480), rand(-640, -240)
+		if x * x + z * z < 650 * 650 then
+			hill(world, "Dune", x, z, rand(50, 110), rand(8, 20),
+				rng:NextNumber() < 0.5 and SAND or SAND_DARK,
+				Enum.Material.Sand)
 		end
-		for t = 0.08, 0.95, 0.16 do
-			local px = x1 + (x2 - x1) * t
-			local pz = z1 + (z2 - z1) * t
-			box(world, "RailPillar", px, 8, pz, 4.5, 16, 4.5, BUILDING,
-				Enum.Material.Concrete)
+	end
+	-- Formazioni rocciose con grotte (archi di roccia)
+	for _, spot in ipairs({ { -260, -470 }, { 40, -540 }, { 300, -430 } }) do
+		local x, z = spot[1], spot[2]
+		hill(world, "RockFormation", x, z, 70, 46, ROCK, Enum.Material.Rock)
+		hill(world, "RockFormation", x + 55, z + 20, 48, 32, ROCK_DARK,
+			Enum.Material.Rock)
+		box(world, "CaveMouth", x, 9, z + 62, 26, 18, 6,
+			Color3.fromRGB(28, 24, 20), Enum.Material.Rock)
+	end
+	for _ = 1, 40 do
+		local x, z = rand(-560, 560), rand(-660, -230)
+		if x * x + z * z < 660 * 660 then
+			cactus(world, x, z)
 		end
-		part(world, "RailBroken", Vector3.new(9, 1.4, 12),
-			CFrame.new(x2, 14.5, z2) * CFrame.Angles(math.rad(24), math.rad(yaw), 0),
-			Color3.fromRGB(44, 52, 76), Enum.Material.Metal)
 	end
-	railSegment(-112, -78, -36, -27)
-	railSegment(36, 27, 112, 78)
-	ramp(world, -112, 8.5, -58, 9, 17, 34, 180)
-	ramp(world, 112, 8.5, 58, 9, 17, 34, 0)
-	sign(world, "ELEVATED RAIL", -74, 24, -52, 30, 35, CYAN)
+	for _ = 1, 30 do
+		rock(world, rand(-580, 580), rand(-660, -230), rand(2, 6))
+	end
+	sign(world, "DESERT", 0, 16, -300, 70, 0)
 
-	-- Sniper Tower ovest / Rooftop est ----------------------------------------
-	local function perch(x, z, accent, name)
-		for _, offset in ipairs({ { -7, -7 }, { 7, -7 }, { -7, 7 }, { 7, 7 } }) do
-			box(world, "PerchLeg", x + offset[1], 9, z + offset[2], 2, 18, 2,
-				DARK, Enum.Material.Metal)
+	-- GRASSLAND (ovest) ------------------------------------------------------
+	for _ = 1, 18 do
+		hill(world, "GrassHill", rand(-640, -260), rand(-220, 340),
+			rand(60, 120), rand(10, 24),
+			rng:NextNumber() < 0.5 and GRASS or GRASS_DARK,
+			Enum.Material.Grass)
+	end
+	for _ = 1, 34 do
+		local x, z = rand(-650, -250), rand(-260, 380)
+		if x * x + z * z < 670 * 670 then
+			leafTree(world, x, z, rand(0.9, 1.5))
 		end
-		box(world, "PerchDeck", x, 18.6, z, 19, 1.4, 19, COVER, Enum.Material.Metal)
-		box(world, "PerchCabin", x, 22.4, z - 4, 13, 6.2, 9, BUILDING, Enum.Material.Metal)
-		neon(world, "PerchWindow", Vector3.new(11, 2.2, 0.3),
-			CFrame.new(x, 23.4, z + 0.7), accent)
-		box(world, "PerchRoof", x, 26, z - 4, 15, 0.8, 11, DARK, Enum.Material.Metal)
-		neon(world, "PerchEdge", Vector3.new(19.3, 0.3, 0.4),
-			CFrame.new(x, 19.5, z + 9.6), accent)
-		sign(world, name, x, 29.5, z - 4, 24, 0, accent)
 	end
-	perch(-92, -18, CYAN, "SNIPER TOWER")
-	ramp(world, -92, 9, 8, 8, 18, 36, 180)
-	perch(92, -18, MAGENTA, "ROOFTOP")
-	ramp(world, 92, 9, 8, 8, 18, 36, 180)
-
-	-- Coperture e relitti sulle rotte ------------------------------------------
-	wreck(world, -46, -52, 8, MAGENTA)
-	wreck(world, 46, 52, 172, CYAN)
-	wreck(world, -70, 14, 90, CYAN)
-	wreck(world, 70, -14, 90, MAGENTA)
-	for _, data in ipairs({
-		{ -88, -52, CYAN }, { 88, 52, MAGENTA }, { -20, -52, MAGENTA },
-		{ 20, 52, CYAN }, { -88, 52, MAGENTA }, { 24, -30, CYAN },
-		{ -24, 30, MAGENTA },
-	}) do
-		crate(world, data[1], data[2], 8, 4.2, 5, data[3], 0)
+	for _ = 1, 22 do
+		rock(world, rand(-650, -260), rand(-260, 380), rand(2, 5))
 	end
-	streetLight(world, -52, -14, CYAN)
-	streetLight(world, 52, 14, MAGENTA)
-	streetLight(world, -14, 52, MAGENTA)
-	streetLight(world, 14, -52, CYAN)
-	streetLight(world, -108, 30, CYAN)
-	streetLight(world, 108, -30, MAGENTA)
+	sign(world, "GRASSLAND", -360, 16, 40, 84, 90)
 
-	-- Perimetro ------------------------------------------------------------------
-	local wallColor = Color3.fromRGB(45, 90, 140)
-	part(world, "WallNorth", Vector3.new(244, 30, 2), CFrame.new(0, 15, -91),
-		wallColor, Enum.Material.ForceField, 0.6)
-	part(world, "WallSouth", Vector3.new(244, 30, 2), CFrame.new(0, 15, 91),
-		wallColor, Enum.Material.ForceField, 0.6)
-	part(world, "WallEast", Vector3.new(2, 30, 184), CFrame.new(121, 15, 0),
-		wallColor, Enum.Material.ForceField, 0.6)
-	part(world, "WallWest", Vector3.new(2, 30, 184), CFrame.new(-121, 15, 0),
-		wallColor, Enum.Material.ForceField, 0.6)
-	sign(world, "ASHFALL DISTRICT", 0, 20, -89.5, 52, 0, WHITE)
+	-- FIELDS (est) -----------------------------------------------------------
+	for row = 0, 9 do
+		local z = -210 + row * 34
+		for x = 300, 600, 26 do
+			if rng:NextNumber() < 0.85 then
+				box(world, "CropRow", x + rand(-3, 3), 0.9, z, 20, 1.8, 7,
+					row % 2 == 0 and CROP or GRASS_DARK, Enum.Material.Grass,
+					rand(-4, 4))
+			end
+		end
+	end
+	house(world, 420, -260, 12)
+	house(world, 520, -190, -18)
+	house(world, 470, 150, 30)
+	house(world, 590, 60, -8)
+	for _ = 1, 16 do
+		local x, z = rand(300, 620), rand(-240, 220)
+		part(world, "HayBale", Vector3.new(7, 9, 9),
+			CFrame.new(x, 4.5, z) * CFrame.Angles(0, rand(0, 6.28), math.rad(90)),
+			CROP, Enum.Material.Grass, Enum.PartType.Cylinder)
+	end
+	for _ = 1, 18 do
+		leafTree(world, rand(280, 640), rand(-280, 260), rand(0.9, 1.4))
+	end
+	sign(world, "FIELDS", 380, 16, -60, 64, -90)
 
-	-- Spawn A/B simmetrici -------------------------------------------------------
-	for _, data in ipairs({
-		{ x = -108, color = CYAN, name = "SPAWN A" },
-		{ x = 108, color = MAGENTA, name = "SPAWN B" },
-	}) do
-		box(world, "SpawnPad", data.x, 0.35, 0, 16, 0.7, 16, DARK, Enum.Material.Metal)
-		neon(world, "SpawnRing", Vector3.new(16.4, 0.3, 16.4),
-			CFrame.new(data.x, 0.8, 0), data.color)
-		sign(world, data.name, data.x, 9, -11, 18, 0, data.color)
-		crate(world, data.x, -16, 10, 4.5, 4, data.color, 0)
-		crate(world, data.x, 16, 10, 4.5, 4, data.color, 0)
+	-- FOREST (sud-est): 120 pini ---------------------------------------------
+	for _ = 1, 120 do
+		local x, z = rand(120, 640), rand(230, 640)
+		if x * x + z * z < 670 * 670 then
+			pineTree(world, x, z, rand(0.9, 1.7))
+		end
+	end
+	for _ = 1, 20 do
+		rock(world, rand(140, 620), rand(250, 620), rand(2, 5))
+	end
+	sign(world, "FOREST", 300, 16, 330, 64, 35)
+
+	-- MOUNTAINS (sud): grandi cime innevate ----------------------------------
+	local peaks = {
+		{ -520, 430, 150, 95 }, { -350, 540, 180, 130 }, { -140, 590, 200, 150 },
+		{ 60, 600, 170, 120 }, { -460, 300, 120, 75 }, { -240, 420, 140, 95 },
+		{ -40, 480, 130, 85 },
+	}
+	for _, peak in ipairs(peaks) do
+		local x, z, r, h = peak[1], peak[2], peak[3], peak[4]
+		hill(world, "Mountain", x, z, r, h, ROCK_DARK, Enum.Material.Rock)
+		hill(world, "MountainMid", x + r * 0.25, z - r * 0.2, r * 0.62,
+			h * 0.78, ROCK, Enum.Material.Rock)
+		-- Calotta innevata
+		part(world, "SnowCap", Vector3.new(r * 0.85, h * 0.55, r * 0.85),
+			CFrame.new(x, h * 0.72, z), SNOW, Enum.Material.Snow,
+			Enum.PartType.Ball)
+	end
+	for _ = 1, 46 do
+		local x, z = rand(-640, 160), rand(280, 640)
+		if x * x + z * z < 670 * 670 then
+			pineTree(world, x, z, rand(0.8, 1.3))
+		end
+	end
+	sign(world, "MOUNTAINS", -220, 16, 330, 84, -25)
+
+	-- Fiume dal centro verso sud + IRON BRIDGE rosso -------------------------
+	local riverPoints = {
+		{ 0, 190 }, { 18, 280 }, { 42, 370 }, { 38, 460 },
+		{ 58, 550 }, { 70, 660 },
+	}
+	for i = 1, #riverPoints - 1 do
+		local a, b = riverPoints[i], riverPoints[i + 1]
+		local mx, mz = (a[1] + b[1]) / 2, (a[2] + b[2]) / 2
+		local dx, dz = b[1] - a[1], b[2] - a[2]
+		local length = math.sqrt(dx * dx + dz * dz) + 30
+		local yaw = math.deg(math.atan2(dx, dz))
+		local seg = box(world, "River", mx, 0.9, mz, 38, 1.2, length,
+			RIVER, Enum.Material.Glass, yaw)
+		seg.Transparency = 0.25
+		seg.CanCollide = false
+		box(world, "RiverBank", mx, 0.55, mz, 48, 1, length,
+			SAND_DARK, Enum.Material.Sand, yaw)
+	end
+	-- Ponte di ferro rosso a z = 430, attraversa il fiume in direzione EW
+	local bridgeZ, bridgeX, deckY = 430, 40, 11
+	box(world, "BridgeDeck", bridgeX, deckY, bridgeZ, 150, 2.5, 18,
+		BRIDGE_RED, Enum.Material.Metal)
+	for _, side in ipairs({ -8.2, 8.2 }) do
+		box(world, "BridgeRail", bridgeX, deckY + 4.5, bridgeZ + side,
+			150, 1, 1, BRIDGE_RED, Enum.Material.Metal)
+		for x = -70, 70, 14 do
+			box(world, "BridgePost", bridgeX + x, deckY + 2.4,
+				bridgeZ + side, 1, 4.8, 1, BRIDGE_RED, Enum.Material.Metal)
+		end
+		-- Arco a segmenti sopra l'impalcato
+		for i = 0, 11 do
+			local t1 = i / 12
+			local t2 = (i + 1) / 12
+			local x1 = -66 + t1 * 132
+			local x2 = -66 + t2 * 132
+			local y1 = deckY + 2 + math.sin(t1 * math.pi) * 26
+			local y2 = deckY + 2 + math.sin(t2 * math.pi) * 26
+			local mx, my = bridgeX + (x1 + x2) / 2, (y1 + y2) / 2
+			local segLen = math.sqrt((x2 - x1) ^ 2 + (y2 - y1) ^ 2) + 1
+			local pitch = math.deg(math.atan2(y2 - y1, x2 - x1))
+			part(world, "BridgeArch", Vector3.new(segLen, 2.2, 2.2),
+				CFrame.new(mx, my, bridgeZ + side)
+					* CFrame.Angles(0, 0, math.rad(pitch)),
+				BRIDGE_RED, Enum.Material.Metal)
+		end
+	end
+	for _, px in ipairs({ -52, 52 }) do
+		box(world, "BridgePier", bridgeX + px, deckY / 2, bridgeZ,
+			8, deckY, 14, CONCRETE, Enum.Material.Concrete)
+	end
+	wedge(world, "BridgeRampW", Vector3.new(16, deckY, 44),
+		CFrame.new(bridgeX - 97, deckY / 2, bridgeZ)
+			* CFrame.Angles(0, math.rad(-90), 0),
+		BRIDGE_RED, Enum.Material.Metal)
+	wedge(world, "BridgeRampE", Vector3.new(16, deckY, 44),
+		CFrame.new(bridgeX + 97, deckY / 2, bridgeZ)
+			* CFrame.Angles(0, math.rad(90), 0),
+		BRIDGE_RED, Enum.Material.Metal)
+	sign(world, "IRON BRIDGE", bridgeX - 120, 16, bridgeZ - 26, 76, 0)
+
+	-- RUINED CITY (centro, disco ~470) ---------------------------------------
+	disc(world, "CityGround", 0, 1.50, 0, 470, 2.2, CONCRETE,
+		Enum.Material.Concrete)
+	box(world, "RoadEW", 0, 1.68, 0, 470, 0.3, 34, ASPHALT,
+		Enum.Material.Asphalt)
+	box(world, "RoadNS", 0, 1.80, 0, 34, 0.3, 470, ASPHALT,
+		Enum.Material.Asphalt)
+	for x = -220, 220, 28 do
+		if math.abs(x) > 24 then
+			box(world, "RoadLine", x, 1.90, 0, 12, 0.1, 1.4, WHITE)
+		end
+	end
+	for z = -220, 220, 28 do
+		if math.abs(z) > 24 then
+			box(world, "RoadLine", 0, 2.02, z, 1.4, 0.1, 12, WHITE)
+		end
+	end
+	-- Piazza circolare centrale
+	disc(world, "Plaza", 0, 2.05, 0, 150, 1.2, Color3.fromRGB(158, 152, 142),
+		Enum.Material.Concrete)
+	disc(world, "PlazaRing", 0, 2.30, 0, 96, 1.2, Color3.fromRGB(120, 114, 104),
+		Enum.Material.Concrete)
+
+	-- Torre centrale alta ~220 stud
+	vcyl(world, "CentralTower", 0, 97, 0, 44, 190,
+		BUILDING2, Enum.Material.Concrete)
+	vcyl(world, "TowerCrown", 0, 196, 0, 54, 14,
+		ROCK_DARK, Enum.Material.Concrete)
+	vcyl(world, "TowerSpire", 0, 222, 0, 7, 46,
+		ROCK_DARK, Enum.Material.Metal)
+	for level = 1, 12 do
+		local y = 14 + level * 14
+		for i = 0, 7 do
+			local angle = i / 8 * math.pi * 2
+			local wx, wz = math.cos(angle) * 22.4, math.sin(angle) * 22.4
+			local win = part(world, "TowerWindow", Vector3.new(5, 8, 0.4),
+				CFrame.new(wx, y, wz)
+					* CFrame.Angles(0, -angle + math.pi / 2, 0),
+				WINDOW, Enum.Material.Glass)
+			win.CanCollide = false
+		end
+	end
+	-- Edifici satellite della torre
+	ruinedBuilding(world, -62, -58, 34, 34, 92, 18)
+	ruinedBuilding(world, 66, -50, 30, 30, 74, -12)
+	ruinedBuilding(world, -58, 64, 32, 32, 64, -20)
+	ruinedBuilding(world, 62, 60, 28, 28, 52, 14)
+
+	-- Anelli di edifici in rovina
+	for ring = 1, 2 do
+		local radius = ring == 1 and 128 or 188
+		local count = ring == 1 and 10 or 14
+		for i = 0, count - 1 do
+			local angle = i / count * math.pi * 2 + ring * 0.22
+			local x = math.cos(angle) * radius
+			local z = math.sin(angle) * radius
+			-- Lascia libere le strade EW/NS (spawn e rotte)
+			if math.abs(x) > 34 and math.abs(z) > 34 then
+				ruinedBuilding(world, x, z, rand(30, 46), rand(30, 46),
+					rand(36, ring == 1 and 96 or 68),
+					math.deg(-angle) + rand(-10, 10))
+			end
+		end
+	end
+	-- Relitti auto sulle strade
+	wreckedCar(world, -150, 8, 84)
+	wreckedCar(world, -84, -9, 96)
+	wreckedCar(world, 96, 9, -88)
+	wreckedCar(world, 168, -8, 78)
+	wreckedCar(world, 9, -142, 6)
+	wreckedCar(world, -9, 128, -10)
+	wreckedCar(world, 8, 196, 14)
+	sign(world, "RUINED CITY", 0, 18, -252, 88, 0)
+
+	-- Scogli in mare sul perimetro -------------------------------------------
+	for i = 0, 23 do
+		local angle = i / 24 * math.pi * 2 + rand(-0.08, 0.08)
+		local r = rand(740, 860)
+		rock(world, math.cos(angle) * r, math.sin(angle) * r, rand(8, 20))
 	end
 
-	-- Lobby + poligono di tiro, separati dalla mappa (x = 340) ------------------
-	local lobbyCenter = Vector3.new(340, 0, 0)
-	box(world, "LobbyFloor", lobbyCenter.X, -1, 0, 90, 2, 90, ROAD, Enum.Material.Metal)
-	neon(world, "LobbyRing", Vector3.new(42, 0.15, 42),
-		CFrame.new(lobbyCenter + Vector3.new(0, 0.08, 0)), CYAN)
-	part(world, "LobbyWallBack", Vector3.new(90, 20, 2),
-		CFrame.new(lobbyCenter + Vector3.new(0, 10, 45)), wallColor,
-		Enum.Material.ForceField, 0.6)
-	part(world, "LobbyWallLeft", Vector3.new(2, 20, 90),
-		CFrame.new(lobbyCenter + Vector3.new(-45, 10, 0)), wallColor,
-		Enum.Material.ForceField, 0.6)
-	part(world, "LobbyWallRight", Vector3.new(2, 20, 90),
-		CFrame.new(lobbyCenter + Vector3.new(45, 10, 0)), wallColor,
-		Enum.Material.ForceField, 0.6)
-	box(world, "RangeFloor", lobbyCenter.X, -1, -72, 90, 2, 55, ROAD, Enum.Material.Metal)
-	box(world, "RangeBarrier", lobbyCenter.X, 1.5, -32, 70, 3, 2, COVER, Enum.Material.Metal)
-	neon(world, "RangeSign", Vector3.new(30, 0.4, 0.4),
-		CFrame.new(lobbyCenter + Vector3.new(0, 5, -32)), MAGENTA)
+	-- Lobby + poligono (z = 1500) ---------------------------------------------
+	local lobby = Vector3.new(0, 0, 1500)
+	box(world, "LobbyFloor", lobby.X, -1, lobby.Z, 150, 2, 170,
+		CONCRETE, Enum.Material.Concrete)
+	box(world, "LobbyWall", lobby.X, 9, lobby.Z - 84, 150, 18, 3,
+		BUILDING2, Enum.Material.Concrete)
+	for _, side in ipairs({ -74, 74 }) do
+		box(world, "LobbySideWall", lobby.X + side, 9, lobby.Z,
+			3, 18, 170, BUILDING2, Enum.Material.Concrete)
+	end
+	for x = -45, 45, 30 do
+		box(world, "LobbyCover", lobby.X + x, 3, lobby.Z - 20,
+			14, 6, 3, WOOD, Enum.Material.Wood)
+	end
+	sign(world, "PROJECT BOB", lobby.X, 24, lobby.Z - 80, 80, 0)
 
 	local spawn = Instance.new("SpawnLocation")
 	spawn.Name = "LobbySpawn"
-	spawn.Size = Vector3.new(10, 1, 10)
-	spawn.CFrame = CFrame.new(lobbyCenter + Vector3.new(0, 0.5, 18))
-	spawn.Color = CYAN
-	spawn.Material = Enum.Material.Neon
+	spawn.Size = Vector3.new(12, 1, 12)
+	spawn.CFrame = CFrame.new(lobby + Vector3.new(0, 0.5, 55))
+	spawn.Color = Color3.fromRGB(96, 140, 84)
+	spawn.Material = Enum.Material.Grass
 	spawn.Anchored = true
 	spawn.Neutral = true
 	spawn.Duration = 0
 	spawn.Parent = world
 
-	sign(world, "PROJECT BOB", lobbyCenter.X, 14, 43, 44, 180, WHITE)
+	local targets = {}
+	for i = -2, 2 do
+		local tx = lobby.X + i * 24
+		local tz = lobby.Z - 58 - math.abs(i) * 6
+		box(world, "TargetStand", tx, 2.5, tz, 1.4, 5, 1.4,
+			TRUNK, Enum.Material.Wood)
+		box(world, "TargetBoard", tx, 7, tz, 7, 7, 0.6,
+			Color3.fromRGB(214, 84, 64), Enum.Material.Wood)
+		table.insert(targets, Vector3.new(tx, 7, tz))
+	end
 
 	return {
 		World = world,
-		LobbySpawn = CFrame.new(lobbyCenter + Vector3.new(0, 4, 18)),
+		LobbySpawn = CFrame.new(lobby + Vector3.new(0, 4, 55)),
 		DuelSpawns = {
-			CFrame.lookAt(Vector3.new(-108, 4, 0), Vector3.new(0, 4, 0)),
-			CFrame.lookAt(Vector3.new(108, 4, 0), Vector3.new(0, 4, 0)),
+			CFrame.lookAt(Vector3.new(-240, 4, 0), Vector3.new(0, 4, 0)),
+			CFrame.lookAt(Vector3.new(240, 4, 0), Vector3.new(0, 4, 0)),
 		},
-		TargetPositions = {
-			lobbyCenter + Vector3.new(-22, 3, -58),
-			lobbyCenter + Vector3.new(0, 3, -72),
-			lobbyCenter + Vector3.new(22, 3, -58),
-		},
+		TargetPositions = targets,
 	}
 end
 
