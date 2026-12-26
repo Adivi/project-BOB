@@ -1,5 +1,11 @@
 # Changelog — PROJECT BOB
 
+## v0.6.2 — Mira con mouse bloccato al centro
+- Tenendo premuto il tasto destro per mirare, il mouse si blocca al
+  centro schermo: muovendolo si ruota la telecamera e il mirino segue
+  lo sguardo, come negli shooter. Rilasciando, il cursore torna libero
+  per i pulsanti HUD.
+
 ## v0.6.1 — Fix movimento personaggio
 - Il momentum a inerzia viene applicato con il movimento nativo
   dell'Humanoid (WalkSpeed = velocita istantanea + Humanoid:Move nella

@@ -422,6 +422,13 @@ local function setAim(value)
 		camera.FieldOfView = value and (weapon and weapon.AimFov or 52) or 70
 	end
 	UserInputService.MouseDeltaSensitivity = value and (weapon and weapon.Scope and 0.35 or 0.6) or 1
+	-- Mirando, il mouse si blocca al centro: muovendolo si ruota la
+	-- telecamera e il mirino (fisso al centro schermo) segue lo sguardo.
+	if UserInputService.MouseEnabled then
+		UserInputService.MouseBehavior = value
+			and Enum.MouseBehavior.LockCenter or Enum.MouseBehavior.Default
+		UserInputService.MouseIconEnabled = not value
+	end
 end
 
 -- Movimento a inerzia (niente tasto Sprint) --------------------------------
